@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="108" fill="#059669"/>
+  <circle cx="256" cy="256" r="176" fill="#ecfdf5" opacity="0.14"/>
+  <path d="M136 276h240c0 66-54 116-120 116s-120-50-120-116z" fill="#ffffff"/>
+  <path d="M164 252c6-48 48-84 92-84s86 36 92 84" fill="none" stroke="#a7f3d0" stroke-width="26" stroke-linecap="round"/>
+  <circle cx="204" cy="232" r="17" fill="#fde68a"/>
+  <circle cx="256" cy="212" r="20" fill="#6ee7b7"/>
+  <circle cx="308" cy="234" r="17" fill="#fca5a5"/>
+  <text x="256" y="346" text-anchor="middle" font-family="system-ui, sans-serif" font-size="56" font-weight="900" fill="#065f46">PD</text>
+  <text x="256" y="454" text-anchor="middle" font-family="system-ui, sans-serif" font-size="40" font-weight="800" letter-spacing="2" fill="#ffffff">ProtiDesk</text>
+</svg>
