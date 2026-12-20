@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
+  <rect width="192" height="192" rx="44" fill="#9B2F00"/>
+  <circle cx="96" cy="96" r="64" fill="#FFF8F6" opacity="0.14"/>
+  <path d="M96 42c-22 18-32 40-32 62 0 18 14 34 32 34s32-16 32-34c0-22-10-44-32-62z" fill="#7CF994"/>
+  <path d="M96 60c-12 16-18 32-18 46 0 10 8 18 18 18s18-8 18-18c0-14-6-30-18-46z" fill="#006E2D"/>
+  <path d="M96 76v60" stroke="#FFF8F6" stroke-width="6" stroke-linecap="round"/>
+  <text x="96" y="166" text-anchor="middle" font-family="system-ui, sans-serif" font-size="20" font-weight="800" letter-spacing="0.5" fill="#FFF8F6">PD</text>
+</svg>
