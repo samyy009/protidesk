@@ -1,5 +1,5 @@
 // ProtiDesk Lightweight Offline-First Service Worker (₹0 Stack)
-const CACHE_NAME = 'protidesk-shell-v1';
+const CACHE_NAME = 'protidesk-shell-v4';
 const APP_SHELL = ['/', '/index.html', '/manifest.json', '/icons/icon-192.svg', '/icons/icon-512.svg'];
 
 self.addEventListener('install', (event) => {

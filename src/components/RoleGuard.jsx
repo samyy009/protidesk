@@ -25,19 +25,23 @@ export default function RoleGuard({ requiredRole, user, onUnlockRole, children }
       setError('');
       onUnlockRole(requiredRole);
     } else {
-      setError(`Invalid PIN. Demo ${requiredRole === 'ADMIN' ? 'Admin' : 'Partner'} PIN is ${DEMO_PINS[requiredRole]}.`);
+      setError(
+        `Invalid PIN. Demo ${requiredRole === 'ADMIN' ? 'Admin' : 'Partner'} PIN is ${
+          DEMO_PINS[requiredRole]
+        }.`
+      );
     }
   };
 
   return (
-    <div className="mx-auto max-w-sm rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm">
-      <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-50 text-emerald-600">
+    <div className="mx-auto max-w-sm rounded-2xl border border-pd-outline-variant bg-pd-surface-lowest p-6 text-center shadow-sm">
+      <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-pd-surface-low text-pd-primary">
         <Lock className="h-6 w-6" />
       </div>
-      <h2 className="mt-3 text-lg font-extrabold text-slate-900">
+      <h2 className="mt-3 font-headline text-lg font-bold text-pd-ink">
         {requiredRole === 'ADMIN' ? 'Admin Access Required' : 'Partner Access Required'}
       </h2>
-      <p className="mt-1 text-xs text-slate-500">
+      <p className="mt-1 text-xs text-pd-ink-muted">
         {isSupabaseConfigured
           ? `Sign in with a ${requiredRole} Supabase account or enter the local demo PIN.`
           : `Enter the quick demo PIN to access ${
@@ -53,12 +57,12 @@ export default function RoleGuard({ requiredRole, user, onUnlockRole, children }
           value={pin}
           onChange={(e) => setPin(e.target.value)}
           placeholder={`Enter PIN (Demo: ${DEMO_PINS[requiredRole]})`}
-          className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-center text-lg font-bold tracking-widest focus:border-emerald-500 focus:outline-none"
+          className="w-full rounded-full border border-pd-outline-variant bg-pd-surface-low px-4 py-2.5 text-center font-mono text-lg font-bold tracking-widest text-pd-ink focus:border-pd-primary focus:outline-none"
         />
-        {error && <p className="text-xs font-medium text-rose-600">{error}</p>}
+        {error && <p className="text-xs font-semibold text-pd-error">{error}</p>}
         <button
           type="submit"
-          className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-600 py-2.5 text-sm font-bold text-white hover:bg-emerald-700"
+          className="flex w-full items-center justify-center gap-1.5 rounded-full bg-pd-primary py-2.5 text-sm font-semibold text-pd-on-primary transition hover:bg-pd-primary-container"
         >
           <ShieldCheck className="h-4 w-4" /> Unlock{' '}
           {requiredRole === 'ADMIN' ? 'Admin Panel' : 'Partner App'}

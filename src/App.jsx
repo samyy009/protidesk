@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { Routes, Route, NavLink, Navigate } from 'react-router-dom';
-import { User, Globe, Database } from 'lucide-react';
+import { User, Globe, Database, Zap } from 'lucide-react';
 import {
   INITIAL_STALLS,
   INITIAL_ORDERS,
@@ -31,6 +31,7 @@ import PartnerApp from './pages/PartnerApp';
 import AdminPanel from './pages/AdminPanel';
 import AuthModal from './components/AuthModal';
 import RoleGuard from './components/RoleGuard';
+import BottomNav from './components/BottomNav';
 
 const STORAGE_KEYS = {
   stalls: 'protidesk_stalls_v2',
@@ -204,12 +205,18 @@ export default function App() {
     unitPrice = item.price
   ) => {
     const targetStall = stalls.find((s) => s.id === stallId);
+    const slotBooked = orders
+      .filter((o) => o.stallId === stallId && o.slot === slot && o.status !== 'CANCELLED')
+      .reduce((sum, o) => sum + (o.qty || 1), 0);
+    const slotCap = targetStall?.slotCapacity || 15;
+
     if (
       !targetStall ||
       !targetStall.isOpen ||
       targetStall.rainMode === 'PAUSED_RAIN' ||
       targetStall.emergencyClosed ||
-      item.stock <= 0
+      item.stock <= 0 ||
+      slotBooked >= slotCap
     ) {
       return null;
     }
@@ -243,6 +250,7 @@ export default function App() {
       slot,
       routineType,
       customizations,
+      paymentStatus: 'PAY_AT_PICKUP', // PAY_AT_PICKUP | CLAIMED_PAID
       status: 'PREPPING',
       twoMinsAway: false,
       createdAt: new Date().toISOString(),
@@ -276,18 +284,118 @@ export default function App() {
     }
   };
 
-  const handleUpdateStock = (stallId, itemId, delta) => {
-    let computedStock = 0;
+  // Failure-mode fix: Ghost/No-Show order releases stock back so vendor doesn't lose money
+  const handleCancelNoShowOrder = (orderId) => {
+    const target = orders.find((o) => o.id === orderId);
+    if (!target || target.status === 'CANCELLED' || target.status === 'PICKED_UP') return;
+
+    setOrders((prev) =>
+      prev.map((o) =>
+        o.id === orderId ? { ...o, status: 'CANCELLED', cancelReason: 'NO_SHOW' } : o
+      )
+    );
+
+    const qtyBack = target.qty || 1;
+    setStalls((prev) =>
+      prev.map((s) =>
+        s.id === target.stallId
+          ? {
+              ...s,
+              items: s.items.map((i) =>
+                i.id === target.itemId || i.name === target.itemName
+                  ? {
+                      ...i,
+                      stock: i.stock + qtyBack,
+                      sold: Math.max(0, (i.sold || 0) - qtyBack),
+                    }
+                  : i
+              ),
+            }
+          : s
+      )
+    );
+
+    syncOrderStatusToSupabase(orderId, 'CANCELLED').catch(() => {});
+  };
+
+  const handleMarkOrderPaidClaim = (orderId) => {
+    setOrders((prev) =>
+      prev.map((o) =>
+        o.id === orderId ? { ...o, paymentStatus: 'CLAIMED_PAID' } : o
+      )
+    );
+  };
+
+  // Step 3: Atomic 1-Tap Morning Start Wizard
+  const handleMorningStart = (stallId, itemUpdates) => {
+    const now = new Date().toISOString();
     setStalls((prev) =>
       prev.map((s) =>
         s.id === stallId
           ? {
               ...s,
-              items: s.items.map((i) => {
-                if (i.id !== itemId) return i;
-                computedStock = Math.max(0, i.stock + delta);
-                return { ...i, stock: computedStock };
+              isOpen: true,
+              emergencyClosed: false,
+              rainMode: s.rainMode === 'PAUSED_RAIN' ? 'NORMAL' : s.rainMode,
+              lastCheckinAt: now,
+              items: s.items.map((item) => {
+                const upd = itemUpdates.find((u) => u.id === item.id);
+                if (!upd) return item;
+                const safePrepared = Math.max(0, Number(upd.prepared) || 0);
+                const safeBuffer = Math.max(
+                  0,
+                  Math.min(safePrepared, Number(upd.walkInBuffer) || 0)
+                );
+                return {
+                  ...item,
+                  prepared: safePrepared,
+                  walkInBuffer: safeBuffer,
+                  stock: Math.max(0, safePrepared - safeBuffer),
+                  sold: 0,
+                };
               }),
+            }
+          : s
+      )
+    );
+    handlePinLocation(stallId);
+  };
+
+  // Step 4: Admin Add New Stall
+  const handleAddStall = (newStall) => {
+    setStalls((prev) => [...prev, newStall]);
+  };
+
+  const handleResetDemoData = () => {
+    setStalls(INITIAL_STALLS);
+    setOrders(INITIAL_ORDERS);
+    setPasses(INITIAL_PASSES);
+    setZone(INITIAL_ZONES[0]);
+    setUsual(null);
+  };
+
+  const handleUpdateStock = (stallId, itemId, delta) => {
+    const targetStall = stalls.find((s) => s.id === stallId);
+    const targetItem = targetStall?.items.find((i) => i.id === itemId);
+    if (!targetItem) return;
+
+    const nextStock = Math.max(0, targetItem.stock + delta);
+    const soldDelta = delta < 0 ? Math.max(0, targetItem.stock - nextStock) : 0;
+
+    setStalls((prev) =>
+      prev.map((s) =>
+        s.id === stallId
+          ? {
+              ...s,
+              items: s.items.map((i) =>
+                i.id === itemId
+                  ? {
+                      ...i,
+                      stock: nextStock,
+                      sold: (i.sold || 0) + soldDelta,
+                    }
+                  : i
+              ),
             }
           : s
       )
@@ -298,16 +406,16 @@ export default function App() {
         type: 'STOCK_UPDATE',
         stallId,
         itemId,
-        nextStock: computedStock,
+        nextStock,
       });
       setOfflineQueueCount(q.length);
     } else {
-      syncStockUpdateToSupabase(itemId, computedStock).catch(() => {
+      syncStockUpdateToSupabase(itemId, nextStock).catch(() => {
         const q = enqueueOfflineAction({
           type: 'STOCK_UPDATE',
           stallId,
           itemId,
-          nextStock: computedStock,
+          nextStock,
         });
         setOfflineQueueCount(q.length);
       });
@@ -348,24 +456,31 @@ export default function App() {
   };
 
   const handleToggleOpen = (stallId) => {
+    const target = stalls.find((s) => s.id === stallId);
+    if (!target) return;
+
+    const nextOpen = target.emergencyClosed ? true : !target.isOpen;
+    const now = new Date().toISOString();
+
     setStalls((prev) =>
-      prev.map((s) => {
-        if (s.id !== stallId) return s;
-        const nextOpen = s.emergencyClosed ? true : !s.isOpen;
-        syncStallPatchToSupabase(stallId, {
-          is_open: nextOpen,
-          emergency_closed: false,
-          last_checkin_at: new Date().toISOString(),
-        }).catch(() => {});
-        return {
-          ...s,
-          isOpen: nextOpen,
-          emergencyClosed: false,
-          rainMode: nextOpen && s.rainMode === 'PAUSED_RAIN' ? 'NORMAL' : s.rainMode,
-          lastCheckinAt: nextOpen ? new Date().toISOString() : s.lastCheckinAt,
-        };
-      })
+      prev.map((s) =>
+        s.id === stallId
+          ? {
+              ...s,
+              isOpen: nextOpen,
+              emergencyClosed: false,
+              rainMode: nextOpen && s.rainMode === 'PAUSED_RAIN' ? 'NORMAL' : s.rainMode,
+              lastCheckinAt: nextOpen ? now : s.lastCheckinAt,
+            }
+          : s
+      )
     );
+
+    syncStallPatchToSupabase(stallId, {
+      is_open: nextOpen,
+      emergency_closed: false,
+      last_checkin_at: nextOpen ? now : target.lastCheckinAt,
+    }).catch(() => {});
   };
 
   const handleSetRainMode = (stallId, mode) => {
@@ -413,39 +528,52 @@ export default function App() {
   };
 
   const handleEmergencyClose = (stallId) => {
+    const target = stalls.find((s) => s.id === stallId);
+    if (!target) return;
+
+    const nextEmergency = !target.emergencyClosed;
     setStalls((prev) =>
-      prev.map((s) => {
-        if (s.id !== stallId) return s;
-        const nextEmergency = !s.emergencyClosed;
-        if (nextEmergency) playOrderChime('emergency');
-        syncStallPatchToSupabase(stallId, {
-          emergency_closed: nextEmergency,
-          is_open: !nextEmergency,
-        }).catch(() => {});
-        return {
-          ...s,
-          emergencyClosed: nextEmergency,
-          isOpen: !nextEmergency,
-        };
-      })
+      prev.map((s) =>
+        s.id === stallId
+          ? {
+              ...s,
+              emergencyClosed: nextEmergency,
+              isOpen: !nextEmergency,
+            }
+          : s
+      )
     );
+
+    if (nextEmergency) playOrderChime('emergency');
+    syncStallPatchToSupabase(stallId, {
+      emergency_closed: nextEmergency,
+      is_open: !nextEmergency,
+    }).catch(() => {});
   };
 
   const handlePinLocation = (stallId) => {
     const updateCoords = (lat, lng, label) => {
+      const cleanLat = Number(lat.toFixed(5));
+      const cleanLng = Number(lng.toFixed(5));
+      const now = new Date().toISOString();
       setStalls((prev) =>
         prev.map((s) =>
           s.id === stallId
             ? {
                 ...s,
-                lat: Number(lat.toFixed(5)),
-                lng: Number(lng.toFixed(5)),
+                lat: cleanLat,
+                lng: cleanLng,
                 landmark: label,
-                lastCheckinAt: new Date().toISOString(),
+                lastCheckinAt: now,
               }
             : s
         )
       );
+      syncStallPatchToSupabase(stallId, {
+        location: `SRID=4326;POINT(${cleanLng} ${cleanLat})`,
+        landmark: label,
+        last_checkin_at: now,
+      }).catch(() => {});
     };
 
     if (!navigator.geolocation) {
@@ -535,60 +663,74 @@ export default function App() {
     onTwoMinsAway: handleTwoMinsAway,
     onActivatePass: handleActivatePass,
     onSaveUsual: setUsual,
+    onClaimOrderPaid: handleMarkOrderPaidClaim,
   };
 
   const navClass = ({ isActive }) =>
-    `rounded-md px-2.5 py-1.5 text-[11px] font-bold transition sm:px-3 sm:text-xs ${
-      isActive ? 'bg-white text-emerald-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+    `flex-1 text-center rounded-full px-3 py-1.5 text-xs font-semibold transition sm:flex-none ${
+      isActive
+        ? 'bg-pd-surface-lowest text-pd-ink shadow-sm'
+        : 'text-pd-ink-muted hover:text-pd-ink'
     }`;
 
   return (
-    <div className="min-h-screen overflow-x-hidden bg-slate-50 pb-14">
-      <header className="no-print sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
-        <div className="mx-auto flex max-w-2xl flex-wrap items-center justify-between gap-2 px-3 py-2.5 sm:px-4">
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5">
-              <h1 className="text-base font-black tracking-tight text-emerald-700 sm:text-lg">
-                ProtiDesk
-              </h1>
-              <span
-                className={`inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[9px] font-bold ${
-                  realtimeStatus === 'LIVE'
-                    ? 'bg-emerald-100 text-emerald-800'
-                    : 'bg-slate-100 text-slate-600'
-                }`}
-                title="Data sync mode"
-              >
-                <Database className="h-2.5 w-2.5" />
-                {realtimeStatus === 'LIVE' ? 'LIVE' : 'LOCAL'}
-              </span>
+    <div className="min-h-screen overflow-x-hidden bg-pd-bg pb-24 text-pd-ink md:pb-16">
+      <header className="no-print sticky top-0 z-30 border-b border-pd-outline-variant bg-pd-surface/95 backdrop-blur">
+        <div className="mx-auto flex max-w-2xl flex-wrap items-center justify-between gap-2.5 px-4 py-3">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-pd-primary text-pd-on-primary shadow-sm">
+              <Zap className="h-4 w-4 fill-current" />
             </div>
-            <p className="truncate text-[10px] font-semibold text-slate-500">
-              {t('tagline')}
-            </p>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <h1 className="font-headline text-base font-bold tracking-tight text-pd-primary sm:text-lg">
+                  ProtiDesk
+                </h1>
+                <span
+                  className={`inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[9px] font-bold ${
+                    realtimeStatus === 'LIVE'
+                      ? 'bg-pd-secondary-container text-pd-on-secondary-container'
+                      : 'bg-pd-surface-container text-pd-ink-muted'
+                  }`}
+                  title="Data sync mode"
+                >
+                  <Database className="h-2.5 w-2.5" />
+                  {realtimeStatus === 'LIVE' ? 'LIVE' : 'LOCAL'}
+                </span>
+              </div>
+              <p className="truncate text-[11px] font-medium text-pd-ink-muted">
+                {lang === 'en' ? (
+                  <>
+                    <span className="font-semibold text-pd-secondary">Gym Fuel.</span> Desk Ready.
+                  </>
+                ) : (
+                  t('tagline')
+                )}
+              </p>
+            </div>
           </div>
 
           <div className="flex items-center gap-1.5">
             <button
               onClick={handleCycleLang}
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
+              className="inline-flex h-9 items-center gap-1 rounded-full border border-pd-outline-variant bg-pd-surface-lowest px-3 text-xs font-semibold text-pd-ink hover:bg-pd-surface-low"
               title="Switch language (EN / HI / KN)"
             >
-              <Globe className="h-3.5 w-3.5 text-emerald-600" />
+              <Globe className="h-3.5 w-3.5 text-pd-primary" />
               {LANGUAGES.find((l) => l.id === lang)?.label}
             </button>
 
             <button
               onClick={() => setAuthModalOpen(true)}
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
+              className="inline-flex h-9 items-center gap-1 rounded-full border border-pd-outline-variant bg-pd-surface-lowest px-3 text-xs font-semibold text-pd-ink hover:bg-pd-surface-low"
               title="Sign in & onboarding"
             >
-              <User className="h-3.5 w-3.5 text-emerald-600" />
+              <User className="h-3.5 w-3.5 text-pd-primary" />
               <span className="hidden sm:inline">{user?.role || 'Guest'}</span>
             </button>
           </div>
 
-          <nav className="flex w-full rounded-lg bg-slate-100 p-0.5 sm:w-auto">
+          <nav className="flex w-full rounded-full border border-pd-outline-variant bg-pd-surface-container p-1 sm:w-auto">
             <NavLink to="/" end className={navClass}>
               {t('buyerTab')}
             </NavLink>
@@ -602,7 +744,7 @@ export default function App() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-2xl px-3 pt-4 sm:px-4">
+      <main className="mx-auto max-w-2xl px-4 pt-4">
         <Routes>
           <Route path="/" element={<BuyerApp {...buyerProps} />} />
           <Route path="/stall/:id" element={<StallPage {...buyerProps} />} />
@@ -619,6 +761,8 @@ export default function App() {
                   activeStallId={activePartnerStallId}
                   onSelectActiveStall={setActivePartnerStallId}
                   orders={orders}
+                  passes={passes}
+                  weather={weather}
                   lang={lang}
                   isOnline={isOnline}
                   offlineQueueCount={offlineQueueCount}
@@ -632,6 +776,8 @@ export default function App() {
                   onEmergencyClose={handleEmergencyClose}
                   onPinLocation={handlePinLocation}
                   onMarkOrderPickedUp={handleMarkOrderPickedUp}
+                  onCancelNoShowOrder={handleCancelNoShowOrder}
+                  onMorningStart={handleMorningStart}
                   onAddMenuItem={handleAddMenuItem}
                 />
               </RoleGuard>
@@ -652,6 +798,8 @@ export default function App() {
                   onUpdateZone={setZone}
                   onUpdateStallAdmin={handleUpdateStallAdmin}
                   onForceCloseStall={handleForceCloseStall}
+                  onAddStall={handleAddStall}
+                  onResetDemoData={handleResetDemoData}
                 />
               </RoleGuard>
             }
@@ -659,6 +807,21 @@ export default function App() {
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>
+
+      <footer className="no-print mx-auto mt-8 max-w-2xl px-4 text-center">
+        <div className="rounded-2xl border border-pd-outline-variant/60 bg-pd-surface-low px-4 py-3 text-[11px] leading-relaxed text-pd-ink-muted">
+          <strong className="text-pd-ink">Platform Bridge Notice:</strong> ProtiDesk is a
+          ₹0 hyperlocal connector between independent local stalls and commuters/gym-goers.
+          Food preparation, hygiene compliance, pricing, and direct UPI payments are
+          handled directly between the buyer and the vendor.
+        </div>
+      </footer>
+
+      <BottomNav
+        hasActiveOrder={orders.some(
+          (o) => o.status !== 'PICKED_UP' && o.status !== 'CANCELLED'
+        )}
+      />
 
       <AuthModal
         isOpen={authModalOpen}

@@ -1,12 +1,12 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { X, ShieldCheck, MapPin, Navigation, Mail, Sparkles } from 'lucide-react';
 import { isSupabaseConfigured, supabase } from '../services/supabaseClient';
 import StallMap from './StallMap';
 
 const ROUTINES = [
-  { id: 'OFFICE_5DAY', label: '5-Day Office (Mon-Fri)' },
-  { id: 'GYM_MORNING_6DAY', label: '6-Day Morning Gym (Mon-Sat)' },
-  { id: 'GYM_EVENING_6DAY', label: '6-Day Evening Gym (Mon-Sat)' },
+  { id: 'OFFICE_5DAY', label: '5-Day Office (Mon–Fri)' },
+  { id: 'GYM_MORNING_6DAY', label: '6-Day Morning Gym' },
+  { id: 'GYM_EVENING_6DAY', label: '6-Day Evening Gym' },
   { id: 'BOTH', label: 'Both Office + Gym' },
 ];
 
@@ -22,14 +22,24 @@ export default function AuthModal({
 }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [authMode, setAuthMode] = useState('magic'); // magic | password | demo
+  const [authMode, setAuthMode] = useState('magic');
   const [statusMsg, setStatusMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [selectedRoutine, setSelectedRoutine] = useState(user?.routineMode || 'OFFICE_5DAY');
-  const [pickMode, setPickMode] = useState(null); // null | 'office' | 'gym'
+  const [pickMode, setPickMode] = useState(null);
   const [draftOffice, setDraftOffice] = useState(officePin);
   const [draftGym, setDraftGym] = useState(gymPin);
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (isOpen) {
+      setDraftOffice(officePin);
+      setDraftGym(gymPin);
+      setSelectedRoutine(user?.routineMode || 'OFFICE_5DAY');
+      setStatusMsg('');
+      setErrorMsg('');
+    }
+  }, [isOpen, officePin, gymPin, user?.routineMode]);
 
   if (!isOpen) return null;
 
@@ -48,10 +58,7 @@ export default function AuthModal({
         if (error) throw error;
         setStatusMsg('Magic link sent! Check your email inbox to sign in.');
       } else {
-        const { data, error } = await supabase.auth.signInWithPassword({
-          email,
-          password,
-        });
+        const { data, error } = await supabase.auth.signInWithPassword({ email, password });
         if (error) throw error;
         onAuthSuccess({
           id: data.user.id,
@@ -112,12 +119,14 @@ export default function AuthModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-2 sm:items-center sm:p-4">
-      <div className="max-h-[92vh] w-full max-w-md overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl">
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-pd-ink/50 p-2 sm:items-center sm:p-4">
+      <div className="max-h-[92vh] w-full max-w-md overflow-y-auto rounded-3xl border border-pd-outline-variant bg-pd-surface-lowest p-5 shadow-2xl">
         <div className="flex items-start justify-between">
           <div>
-            <h2 className="text-lg font-extrabold text-slate-900">Sign In & Onboarding</h2>
-            <p className="text-xs text-slate-500">
+            <h2 className="font-headline text-lg font-bold text-pd-ink">
+              Sign In &amp; Routine Setup
+            </h2>
+            <p className="text-xs text-pd-ink-muted">
               {isSupabaseConfigured
                 ? 'Supabase Auth connected — or use 1-Tap Demo Mode.'
                 : '₹0 Local Demo Mode active (no SMS/API fees required).'}
@@ -125,7 +134,7 @@ export default function AuthModal({
           </div>
           <button
             onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"
+            className="rounded-full p-1.5 text-pd-ink-muted hover:bg-pd-surface-low"
             aria-label="Close modal"
           >
             <X className="h-5 w-5" />
@@ -133,38 +142,39 @@ export default function AuthModal({
         </div>
 
         {/* 1-Tap Demo Role Buttons */}
-        <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3">
-          <p className="flex items-center gap-1.5 text-xs font-bold text-emerald-800">
+        <div className="mt-4 rounded-2xl border border-pd-outline-variant bg-pd-surface-low p-3.5">
+          <p className="flex items-center gap-1.5 text-xs font-bold text-pd-primary">
             <Sparkles className="h-3.5 w-3.5" /> 1-Tap Quick Guest / Demo Access
           </p>
           <div className="mt-2 grid grid-cols-3 gap-2">
             <button
               onClick={() => handleDemoLogin('BUYER')}
-              className="rounded-lg bg-emerald-600 px-2 py-2 text-xs font-bold text-white hover:bg-emerald-700"
+              className="rounded-full bg-pd-primary px-2 py-2 text-xs font-semibold text-pd-on-primary hover:bg-pd-primary-container"
             >
               Buyer
             </button>
             <button
               onClick={() => handleDemoLogin('VENDOR')}
-              className="rounded-lg bg-slate-800 px-2 py-2 text-xs font-bold text-white hover:bg-slate-900"
+              className="rounded-full bg-pd-secondary px-2 py-2 text-xs font-semibold text-pd-on-secondary hover:opacity-90"
             >
               Partner
             </button>
             <button
               onClick={() => handleDemoLogin('ADMIN')}
-              className="rounded-lg bg-indigo-600 px-2 py-2 text-xs font-bold text-white hover:bg-indigo-700"
+              className="rounded-full bg-pd-tertiary px-2 py-2 text-xs font-semibold text-pd-on-tertiary hover:opacity-90"
             >
               Admin
             </button>
           </div>
-          <p className="mt-1.5 text-[11px] text-emerald-700">
-            Local guard PINs: Partner <strong>1234</strong> • Admin <strong>9999</strong>
+          <p className="mt-2 text-[11px] text-pd-ink-muted">
+            Demo PINs: Partner <strong className="font-mono">1234</strong> · Admin{' '}
+            <strong className="font-mono">9999</strong>
           </p>
         </div>
 
         {/* Routine & Pin Onboarding */}
-        <div className="mt-4 space-y-3 border-t border-slate-100 pt-4">
-          <p className="text-xs font-bold uppercase tracking-wide text-slate-500">
+        <div className="mt-4 space-y-3 border-t border-pd-outline-variant/60 pt-4">
+          <p className="text-[11px] font-bold uppercase tracking-wide text-pd-ink-muted">
             Buyer Default Routine
           </p>
           <div className="grid grid-cols-2 gap-2">
@@ -173,10 +183,10 @@ export default function AuthModal({
                 key={r.id}
                 type="button"
                 onClick={() => setSelectedRoutine(r.id)}
-                className={`rounded-lg px-2.5 py-2 text-left text-xs font-semibold transition ${
+                className={`rounded-full px-3 py-2 text-center text-xs font-semibold transition ${
                   selectedRoutine === r.id
-                    ? 'bg-emerald-600 text-white'
-                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                    ? 'bg-pd-primary text-pd-on-primary'
+                    : 'border border-pd-outline-variant bg-pd-surface-low text-pd-ink hover:bg-pd-surface-container'
                 }`}
               >
                 {r.label}
@@ -185,32 +195,32 @@ export default function AuthModal({
           </div>
 
           <div className="space-y-2 pt-1">
-            <p className="text-xs font-bold uppercase tracking-wide text-slate-500">
-              Pin Office Gate & Gym Location
+            <p className="text-[11px] font-bold uppercase tracking-wide text-pd-ink-muted">
+              Pin Office Gate &amp; Gym Location
             </p>
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
                 onClick={() => setPickMode(pickMode === 'office' ? null : 'office')}
-                className={`flex items-center justify-center gap-1 rounded-lg border px-2 py-2 text-xs font-semibold ${
+                className={`flex items-center justify-center gap-1 rounded-full border px-2 py-2 text-xs font-semibold ${
                   pickMode === 'office'
-                    ? 'border-blue-600 bg-blue-50 text-blue-700'
-                    : 'border-slate-200 text-slate-700 hover:bg-slate-50'
+                    ? 'border-pd-tertiary bg-pd-tertiary/10 text-pd-tertiary'
+                    : 'border-pd-outline-variant text-pd-ink hover:bg-pd-surface-low'
                 }`}
               >
-                <MapPin className="h-3.5 w-3.5 text-blue-600" />
+                <MapPin className="h-3.5 w-3.5 text-pd-tertiary" />
                 {draftOffice ? 'Office Pinned' : 'Pin Office'}
               </button>
               <button
                 type="button"
                 onClick={() => setPickMode(pickMode === 'gym' ? null : 'gym')}
-                className={`flex items-center justify-center gap-1 rounded-lg border px-2 py-2 text-xs font-semibold ${
+                className={`flex items-center justify-center gap-1 rounded-full border px-2 py-2 text-xs font-semibold ${
                   pickMode === 'gym'
-                    ? 'border-purple-600 bg-purple-50 text-purple-700'
-                    : 'border-slate-200 text-slate-700 hover:bg-slate-50'
+                    ? 'border-pd-primary bg-pd-surface-container text-pd-primary'
+                    : 'border-pd-outline-variant text-pd-ink hover:bg-pd-surface-low'
                 }`}
               >
-                <MapPin className="h-3.5 w-3.5 text-purple-600" />
+                <MapPin className="h-3.5 w-3.5 text-pd-primary" />
                 {draftGym ? 'Gym Pinned' : 'Pin Gym'}
               </button>
             </div>
@@ -218,16 +228,16 @@ export default function AuthModal({
               <button
                 type="button"
                 onClick={() => handleUseMyLocation('office')}
-                className="flex flex-1 items-center justify-center gap-1 rounded-lg bg-slate-100 px-2 py-1.5 text-[11px] font-medium text-slate-700 hover:bg-slate-200"
+                className="flex flex-1 items-center justify-center gap-1 rounded-full bg-pd-surface-container px-2 py-1.5 text-[11px] font-semibold text-pd-ink hover:bg-pd-surface-high"
               >
-                <Navigation className="h-3 w-3" /> Use GPS for Office
+                <Navigation className="h-3 w-3 text-pd-tertiary" /> GPS for Office
               </button>
               <button
                 type="button"
                 onClick={() => handleUseMyLocation('gym')}
-                className="flex flex-1 items-center justify-center gap-1 rounded-lg bg-slate-100 px-2 py-1.5 text-[11px] font-medium text-slate-700 hover:bg-slate-200"
+                className="flex flex-1 items-center justify-center gap-1 rounded-full bg-pd-surface-container px-2 py-1.5 text-[11px] font-semibold text-pd-ink hover:bg-pd-surface-high"
               >
-                <Navigation className="h-3 w-3" /> Use GPS for Gym
+                <Navigation className="h-3 w-3 text-pd-primary" /> GPS for Gym
               </button>
             </div>
 
@@ -246,27 +256,27 @@ export default function AuthModal({
                 onSavePins(draftOffice, draftGym);
                 setStatusMsg('Office & Gym pins saved!');
               }}
-              className="w-full rounded-lg bg-emerald-600 py-2 text-xs font-bold text-white hover:bg-emerald-700"
+              className="w-full rounded-full bg-pd-primary py-2.5 text-xs font-semibold text-pd-on-primary hover:bg-pd-primary-container"
             >
-              Save Locations & Preferences
+              Save Locations &amp; Preferences
             </button>
           </div>
         </div>
 
-        {/* Supabase Email Auth (When Configured) */}
+        {/* Supabase Email Auth */}
         {isSupabaseConfigured && (
           <form
             onSubmit={handleSupabaseLogin}
-            className="mt-4 space-y-2.5 border-t border-slate-100 pt-4"
+            className="mt-4 space-y-2.5 border-t border-pd-outline-variant/60 pt-4"
           >
             <div className="flex items-center justify-between">
-              <p className="flex items-center gap-1 text-xs font-bold text-slate-700">
-                <Mail className="h-3.5 w-3.5 text-emerald-600" /> Supabase Email Login
+              <p className="flex items-center gap-1 text-xs font-bold text-pd-ink">
+                <Mail className="h-3.5 w-3.5 text-pd-primary" /> Supabase Email Login
               </p>
               <button
                 type="button"
                 onClick={() => setAuthMode(authMode === 'magic' ? 'password' : 'magic')}
-                className="text-[11px] font-semibold text-emerald-700 hover:underline"
+                className="text-[11px] font-semibold text-pd-primary hover:underline"
               >
                 Use {authMode === 'magic' ? 'Password' : 'Magic Link'}
               </button>
@@ -277,7 +287,7 @@ export default function AuthModal({
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="you@example.com"
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+              className="w-full rounded-full border border-pd-outline-variant bg-pd-surface-low px-4 py-2 text-sm text-pd-ink focus:border-pd-primary focus:outline-none"
             />
             {authMode === 'password' && (
               <input
@@ -286,13 +296,13 @@ export default function AuthModal({
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Password"
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+                className="w-full rounded-full border border-pd-outline-variant bg-pd-surface-low px-4 py-2 text-sm text-pd-ink focus:border-pd-primary focus:outline-none"
               />
             )}
             <button
               type="submit"
               disabled={loading}
-              className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-slate-900 py-2 text-xs font-bold text-white hover:bg-slate-800 disabled:bg-slate-400"
+              className="flex w-full items-center justify-center gap-1.5 rounded-full bg-pd-ink py-2.5 text-xs font-semibold text-pd-surface hover:opacity-90 disabled:opacity-40"
             >
               <ShieldCheck className="h-4 w-4" />
               {loading
@@ -305,12 +315,12 @@ export default function AuthModal({
         )}
 
         {statusMsg && (
-          <p className="mt-3 rounded-lg bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800">
+          <p className="mt-3 rounded-xl bg-pd-secondary-container/40 px-3 py-2 text-xs font-semibold text-pd-on-secondary-container">
             {statusMsg}
           </p>
         )}
         {errorMsg && (
-          <p className="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
+          <p className="mt-3 rounded-xl bg-pd-error-container px-3 py-2 text-xs font-semibold text-pd-on-error-container">
             {errorMsg}
           </p>
         )}

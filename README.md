@@ -6,14 +6,24 @@ A **₹0-budget, pure-connector Progressive Web App (PWA)** connecting busy **5-
 
 ---
 
-## ₹0 Tech Stack
-- **Frontend & Routing:** React 18 + Vite + Tailwind CSS + `react-router-dom`
-- **Maps & Geofencing:** OpenStreetMap + Leaflet (100% free) + Google Maps directions deep-links
-- **Weather / Rain Alerts:** Open-Meteo API (no API key or credit card required)
-- **Backend, PostGIS & Realtime:** Supabase Free Tier (PostgreSQL + PostGIS + Realtime + Auth) with automatic `localStorage` offline/demo fallback
-- **QR Standees & Direct UPI QR:** `qrcode.react` + print-ready A5 `@media print` CSS
-- **Audio Alerts:** Browser Web Audio API (no external MP3s)
-- **Multi-Language:** English, हिन्दी (Hindi), and ಕನ್ನಡ (Kannada)
+## Finalized ₹0 Tech Stack
+| Layer | Choice | Version / Plan |
+| --- | --- | --- |
+| **Runtime** | Node.js | `>= 18.0.0` |
+| **Frontend & Build** | React + Vite | `react ^18.3.1`, `vite ^6.0.3` |
+| **Styling & Icons** | Tailwind CSS + Lucide | `tailwindcss ^3.4.16`, `lucide-react ^0.460.0` |
+| **Routing** | React Router | `react-router-dom ^7.18.8` |
+| **Maps & Geofencing** | Leaflet + OpenStreetMap (CSS bundled offline) | `leaflet ^1.9.4` (₹0, no API key) |
+| **Directions** | Google Maps URL deep-link | Free (`https://www.google.com/maps/dir/...`) |
+| **Weather / Rain Alerts** | Open-Meteo API | Free (no API key or card) |
+| **QR Codes & Direct UPI** | `qrcode.react` + `upi://pay` deep-links | `^4.2.0` (₹0 gateway fees) |
+| **Backend, DB & Auth** | Supabase (PostgreSQL + PostGIS + Realtime + Auth) | `@supabase/supabase-js ^2.120.1` (Free Tier) + `localStorage` offline fallback |
+| **Audio Alerts** | Browser Web Audio API | Built-in (no external MP3s) |
+| **PWA & Offline Sync** | Web Manifest + Service Worker (`public/sw.js`) + Queue | Built-in |
+| **Hosting** | Vercel (primary) / Netlify (`_redirects`) | Free Tier |
+| **Multi-Language** | Custom lightweight i18n (`src/i18n/translations.js`) | English, हिन्दी, ಕನ್ನಡ |
+
+> See [CONTRIBUTING.md](CONTRIBUTING.md) for the team workflow (`@samyy009` & `@NandeeshMN`).
 
 ---
 

@@ -5,12 +5,28 @@
 html,
 body {
   overflow-x: hidden;
+  background-color: #FFF8F6;
+  color: #261814;
+  font-family: 'Instrument Sans', system-ui, sans-serif;
   -webkit-tap-highlight-color: transparent;
+}
+
+h1, h2, h3, h4 {
+  font-family: 'Outfit', system-ui, sans-serif;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }
 
 .leaflet-container {
   width: 100%;
-  border-radius: 0.75rem;
+  border-radius: 1rem;
   z-index: 1;
 }
 
@@ -37,8 +53,7 @@ body {
   }
 
   .qr-standee-card {
-    position: fixed !important;
-    inset: 0 !important;
+    position: static !important;
     width: 100% !important;
     max-width: 148mm !important;
     margin: 0 auto !important;

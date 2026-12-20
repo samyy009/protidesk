@@ -192,19 +192,52 @@ AS $$
 $$;
 
 -- =========================================================================
+-- Auth Helper Functions (Defined before RPCs and RLS policies)
+-- =========================================================================
+CREATE OR REPLACE FUNCTION current_app_user_id()
+RETURNS UUID
+LANGUAGE sql
+STABLE
+AS $$
+  SELECT id FROM users WHERE auth_uid = auth.uid() LIMIT 1;
+$$;
+
+CREATE OR REPLACE FUNCTION is_admin()
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM users WHERE auth_uid = auth.uid() AND role = 'ADMIN'
+  );
+$$;
+
+-- =========================================================================
 -- RPC 2: Automatic Rain Pause & +1 Day Routine Pass Rollover
 -- =========================================================================
 CREATE OR REPLACE FUNCTION handle_rain_rollover(target_stall_id UUID)
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
+SET search_path = public
 AS $$
 DECLARE
   updated_passes INTEGER;
 BEGIN
+  IF NOT (
+    is_admin()
+    OR EXISTS (
+      SELECT 1 FROM stalls s
+      WHERE s.id = target_stall_id AND s.vendor_id = current_app_user_id()
+    )
+  ) THEN
+    RAISE EXCEPTION 'Unauthorized: only the stall owner or admin can pause for rain';
+  END IF;
+
   UPDATE stalls
   SET rain_mode = 'PAUSED_RAIN',
-      is_open = FALSE
+      is_open = FALSE,
+      last_checkin_at = NOW()
   WHERE id = target_stall_id;
 
   UPDATE routine_passes
@@ -233,25 +266,6 @@ ALTER TABLE menu_items ENABLE ROW LEVEL SECURITY;
 ALTER TABLE routine_passes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE orders ENABLE ROW LEVEL SECURITY;
 ALTER TABLE daily_inventory_logs ENABLE ROW LEVEL SECURITY;
-
--- Helper: Resolve current user role
-CREATE OR REPLACE FUNCTION current_app_user_id()
-RETURNS UUID
-LANGUAGE sql
-STABLE
-AS $$
-  SELECT id FROM users WHERE auth_uid = auth.uid() LIMIT 1;
-$$;
-
-CREATE OR REPLACE FUNCTION is_admin()
-RETURNS BOOLEAN
-LANGUAGE sql
-STABLE
-AS $$
-  SELECT EXISTS (
-    SELECT 1 FROM users WHERE auth_uid = auth.uid() AND role = 'ADMIN'
-  );
-$$;
 
 -- USERS policies
 DROP POLICY IF EXISTS "users_read_self_or_admin" ON users;
@@ -369,8 +383,22 @@ CREATE POLICY "inventory_vendor_admin_all" ON daily_inventory_logs
   );
 
 -- =========================================================================
--- Realtime Broadcast Publication (For Instant Cross-Phone Updates)
+-- Realtime Broadcast Publication (Idempotent — safe to re-run)
 -- =========================================================================
-ALTER PUBLICATION supabase_realtime ADD TABLE stalls;
-ALTER PUBLICATION supabase_realtime ADD TABLE menu_items;
-ALTER PUBLICATION supabase_realtime ADD TABLE orders;
+DO $$
+BEGIN
+  ALTER PUBLICATION supabase_realtime ADD TABLE stalls;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+DO $$
+BEGIN
+  ALTER PUBLICATION supabase_realtime ADD TABLE menu_items;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+DO $$
+BEGIN
+  ALTER PUBLICATION supabase_realtime ADD TABLE orders;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;

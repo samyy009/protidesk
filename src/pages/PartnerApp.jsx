@@ -4,8 +4,6 @@ import {
   CloudRain,
   Sparkles,
   Power,
-  Minus,
-  Plus,
   BellRing,
   BarChart3,
   AlertOctagon,
@@ -19,9 +17,19 @@ import {
   X,
   Layers,
   RefreshCw,
+  Store,
+  Sunrise,
+  Download,
+  UserX,
 } from 'lucide-react';
 import { MENU_TEMPLATES, SEASONAL_BENCHMARKS } from '../data/mockStalls';
 import { playOrderChime, setAudioMuted, getAudioMuted } from '../services/audioService';
+import {
+  evaluateClearOutSuggestion,
+  evaluateHygieneRenewal,
+  computeMorningPrepForecast,
+} from '../services/automationEngine';
+import { downloadCsv } from '../utils/csv';
 import { useT } from '../i18n/translations';
 import QrStandeeModal from '../components/QrStandeeModal';
 
@@ -30,6 +38,8 @@ export default function PartnerApp({
   activeStallId,
   onSelectActiveStall,
   orders,
+  passes = [],
+  weather = null,
   lang,
   isOnline,
   offlineQueueCount,
@@ -43,6 +53,8 @@ export default function PartnerApp({
   onEmergencyClose,
   onPinLocation,
   onMarkOrderPickedUp,
+  onCancelNoShowOrder,
+  onMorningStart,
   onAddMenuItem,
 }) {
   const t = useT(lang);
@@ -55,14 +67,76 @@ export default function PartnerApp({
   const [seasonTab, setSeasonTab] = useState('SUMMER');
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [showQrModal, setShowQrModal] = useState(false);
+  const [showMorningWizard, setShowMorningWizard] = useState(false);
+  const [wizardItems, setWizardItems] = useState([]);
   const [templateDraft, setTemplateDraft] = useState(MENU_TEMPLATES[0]);
+
+  const openMorningWizard = () => {
+    setWizardItems(
+      stall.items.map((i) => ({
+        id: i.id,
+        name: i.name,
+        prepared: i.prepared || 20,
+        walkInBuffer: i.walkInBuffer || 5,
+      }))
+    );
+    setShowMorningWizard(true);
+  };
+
+  const handleConfirmMorningStart = () => {
+    if (onMorningStart) {
+      onMorningStart(stall.id, wizardItems);
+    }
+    setShowMorningWizard(false);
+  };
+
+  const handleExportSalesCsv = () => {
+    const today = new Date().toISOString().slice(0, 10);
+    const headers = [
+      'Date',
+      'Stall',
+      'Item',
+      'Price (INR)',
+      'Season',
+      'Prepared',
+      'Walk-In Buffer',
+      'Sold',
+      'Remaining',
+      'Est. Revenue (INR)',
+    ];
+    const rows = stall.items.map((item) => {
+      const sold =
+        typeof item.sold === 'number'
+          ? item.sold
+          : Math.max(0, (item.prepared || 0) - (item.stock || 0) - (item.walkInBuffer || 0));
+      return [
+        today,
+        stall.name,
+        item.name,
+        item.price,
+        item.season,
+        item.prepared || 0,
+        item.walkInBuffer || 0,
+        sold,
+        item.stock || 0,
+        sold * (item.price || 0),
+      ];
+    });
+    downloadCsv(`protidesk-sales-${stall.id}-${today}.csv`, headers, rows);
+  };
 
   const totalPrepared = stall.items.reduce((sum, i) => sum + (i.prepared || 0), 0);
   const totalRemaining = stall.items.reduce((sum, i) => sum + (i.stock || 0), 0);
-  const totalBuffer = stall.items.reduce((sum, i) => sum + (i.walkInBuffer || 0), 0);
-  const totalSold = Math.max(0, totalPrepared - totalRemaining - totalBuffer);
+  const totalSold = stall.items.reduce(
+    (sum, i) =>
+      sum +
+      (typeof i.sold === 'number'
+        ? i.sold
+        : Math.max(0, (i.prepared || 0) - (i.stock || 0) - (i.walkInBuffer || 0))),
+    0
+  );
+  const totalPendingOrders = stallOrders.reduce((sum, o) => sum + (o.qty || 1), 0);
 
-  // Batch-Prep Summary grouped by pickup slot & item name
   const batchSummary = useMemo(() => {
     const groups = {};
     stallOrders.forEach((ord) => {
@@ -102,15 +176,18 @@ export default function PartnerApp({
   };
 
   const seasonalData = SEASONAL_BENCHMARKS[seasonTab] || [];
+  const clearOutHint = evaluateClearOutSuggestion(stall);
+  const hygieneHint = evaluateHygieneRenewal(stall);
+  const prepForecast = computeMorningPrepForecast(stall, passes);
 
   return (
     <div className="space-y-4">
       {/* Status Bar: Stall Switcher + Offline Sync + Audio */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5 shadow-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-pd-outline-variant bg-pd-surface-lowest px-3 py-2.5 shadow-sm">
         <select
           value={stall.id}
           onChange={(e) => onSelectActiveStall(e.target.value)}
-          className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-bold text-slate-800"
+          className="min-w-0 flex-1 rounded-full border border-pd-outline-variant bg-pd-surface-low px-3 py-1.5 text-xs font-semibold text-pd-ink"
           aria-label="Select stall"
         >
           {stalls.map((s) => (
@@ -123,10 +200,10 @@ export default function PartnerApp({
         <div className="flex items-center gap-1.5">
           <button
             onClick={onFlushQueue}
-            className={`inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-bold ${
+            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[11px] font-semibold ${
               !isOnline || offlineQueueCount > 0
-                ? 'bg-amber-100 text-amber-800'
-                : 'bg-emerald-50 text-emerald-700'
+                ? 'bg-amber-100 text-amber-900'
+                : 'bg-pd-secondary-container text-pd-on-secondary-container'
             }`}
             title="Sync status"
           >
@@ -146,36 +223,47 @@ export default function PartnerApp({
               setAudioMuted(next);
               if (!next) playOrderChime('order');
             }}
-            className="rounded-lg border border-slate-200 p-1.5 text-slate-700 hover:bg-slate-100"
+            className="rounded-full border border-pd-outline-variant bg-pd-surface-low p-1.5 text-pd-ink hover:bg-pd-surface-container"
             title={muted ? 'Unmute chime' : 'Mute chime'}
           >
-            {muted ? <VolumeX className="h-4 w-4 text-rose-500" /> : <Volume2 className="h-4 w-4 text-emerald-600" />}
+            {muted ? (
+              <VolumeX className="h-4 w-4 text-pd-error" />
+            ) : (
+              <Volume2 className="h-4 w-4 text-pd-secondary" />
+            )}
           </button>
           <button
             onClick={() => playOrderChime('twoMinsAway')}
-            className="rounded-lg border border-slate-200 px-2 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
+            className="rounded-full border border-pd-outline-variant bg-pd-surface-low px-2.5 py-1.5 text-[11px] font-semibold text-pd-ink hover:bg-pd-surface-container"
           >
             {t('testChime')}
           </button>
         </div>
       </div>
 
-      {/* Stall Control Header */}
-      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <div className="min-w-0">
-            <span className="text-[11px] font-bold uppercase tracking-wide text-emerald-700">
-              {t('partnerTitle')}
-            </span>
-            <h2 className="text-lg font-extrabold text-slate-900">{stall.name}</h2>
-            <p className="text-xs text-slate-500">{stall.landmark}</p>
+      {/* Stall Control Header (Matches Stitch Partner Header) */}
+      <div className="rounded-2xl border border-pd-outline-variant bg-pd-surface-lowest p-4 shadow-sm">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-pd-secondary text-pd-on-secondary">
+              <Store className="h-5 w-5" />
+            </div>
+            <div className="min-w-0">
+              <span className="text-[11px] font-bold uppercase tracking-wide text-pd-secondary">
+                {t('partnerTitle')}
+              </span>
+              <h2 className="font-headline text-lg font-bold leading-tight text-pd-ink">
+                {stall.name}
+              </h2>
+              <p className="truncate text-xs text-pd-ink-muted">{stall.landmark}</p>
+            </div>
           </div>
           <button
             onClick={() => onToggleOpen(stall.id)}
-            className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-extrabold text-white shadow-sm ${
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-4 py-2.5 text-xs font-bold text-white shadow-sm ${
               stall.isOpen && !stall.emergencyClosed
-                ? 'bg-emerald-600 hover:bg-emerald-700'
-                : 'bg-rose-600 hover:bg-rose-700'
+                ? 'bg-pd-secondary hover:opacity-90'
+                : 'bg-pd-error hover:opacity-90'
             }`}
           >
             <Power className="h-4 w-4" />
@@ -187,30 +275,37 @@ export default function PartnerApp({
           </button>
         </div>
 
-        {/* Emergency Close Banner */}
         {stall.emergencyClosed && (
-          <div className="mt-3 flex items-center gap-2 rounded-lg bg-rose-600 px-3 py-2 text-xs font-bold text-white">
+          <div className="mt-3 flex items-center gap-2 rounded-xl bg-pd-error px-3 py-2 text-xs font-bold text-white">
             <AlertOctagon className="h-4 w-4 shrink-0" />
             {t('emergencyClosedMsg')}
           </div>
         )}
 
-        {/* Primary One-Hand Action Buttons */}
+        {/* Primary One-Hand Action Pills */}
         <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
           <button
-            onClick={() => onPinLocation(stall.id)}
-            className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold text-slate-800 hover:bg-slate-100"
+            onClick={openMorningWizard}
+            className="flex min-h-[44px] items-center justify-center gap-2 rounded-full bg-pd-primary px-4 py-2.5 text-xs font-bold text-pd-on-primary shadow-sm hover:bg-pd-primary-container sm:col-span-2"
           >
-            <MapPin className="h-4 w-4 shrink-0 text-emerald-600" />
+            <Sunrise className="h-4 w-4 shrink-0" />
+            1-Tap Morning Start (GPS + Stock + Open)
+          </button>
+
+          <button
+            onClick={() => onPinLocation(stall.id)}
+            className="flex min-h-[44px] items-center justify-center gap-2 rounded-full border border-pd-outline-variant bg-pd-surface-low px-4 py-2.5 text-xs font-semibold text-pd-ink hover:bg-pd-surface-container"
+          >
+            <MapPin className="h-4 w-4 shrink-0 text-pd-primary" />
             {t('pinLiveSpot')}
           </button>
 
           <button
             onClick={() => onToggleClearOut(stall.id)}
-            className={`flex min-h-[44px] items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-xs font-bold transition ${
+            className={`flex min-h-[44px] items-center justify-center gap-2 rounded-full px-4 py-2.5 text-xs font-semibold transition ${
               stall.clearOutActive
-                ? 'bg-rose-600 text-white'
-                : 'border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100'
+                ? 'bg-pd-primary text-pd-on-primary'
+                : 'border border-pd-primary/30 bg-pd-surface-container text-pd-primary hover:bg-pd-surface-high'
             }`}
           >
             <Sparkles className="h-4 w-4 shrink-0" />
@@ -219,10 +314,10 @@ export default function PartnerApp({
 
           <button
             onClick={() => onEmergencyClose(stall.id)}
-            className={`flex min-h-[44px] items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-xs font-extrabold transition ${
+            className={`flex min-h-[44px] items-center justify-center gap-2 rounded-full px-4 py-2.5 text-xs font-bold transition ${
               stall.emergencyClosed
-                ? 'bg-emerald-600 text-white hover:bg-emerald-700'
-                : 'bg-slate-900 text-white hover:bg-rose-700'
+                ? 'bg-pd-secondary text-white hover:opacity-90'
+                : 'bg-pd-error-container text-pd-on-error-container hover:opacity-90'
             }`}
           >
             <AlertOctagon className="h-4 w-4 shrink-0" />
@@ -231,7 +326,7 @@ export default function PartnerApp({
 
           <button
             onClick={() => setShowQrModal(true)}
-            className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100"
+            className="flex min-h-[44px] items-center justify-center gap-2 rounded-full border border-pd-secondary/40 bg-pd-secondary-container/40 px-4 py-2.5 text-xs font-semibold text-pd-on-secondary-container hover:bg-pd-secondary-container/60"
           >
             <QrCode className="h-4 w-4 shrink-0" />
             {t('printQrStandee')}
@@ -240,8 +335,8 @@ export default function PartnerApp({
 
         {/* Rainy Season Protocol */}
         <div className="mt-4">
-          <p className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-slate-600">
-            <CloudRain className="h-4 w-4 text-blue-600" /> {t('rainProtocol')}
+          <p className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-pd-ink-muted">
+            <CloudRain className="h-4 w-4 text-pd-tertiary" /> {t('rainProtocol')}
           </p>
           <div className="grid grid-cols-3 gap-2">
             {[
@@ -252,12 +347,12 @@ export default function PartnerApp({
               <button
                 key={m.id}
                 onClick={() => onSetRainMode(stall.id, m.id)}
-                className={`min-h-[40px] rounded-xl px-1.5 py-2 text-[11px] font-bold leading-tight transition sm:text-xs ${
+                className={`min-h-[42px] rounded-full px-2 py-2 text-[11px] font-semibold leading-tight transition sm:text-xs ${
                   stall.rainMode === m.id
                     ? m.id === 'PAUSED_RAIN'
-                      ? 'bg-amber-600 text-white'
-                      : 'bg-blue-600 text-white'
-                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                      ? 'bg-pd-warning text-white'
+                      : 'bg-pd-tertiary text-white'
+                    : 'border border-pd-outline-variant bg-pd-surface-low text-pd-ink hover:bg-pd-surface-container'
                 }`}
               >
                 {m.label}
@@ -265,127 +360,118 @@ export default function PartnerApp({
             ))}
           </div>
           {stall.rainMode === 'PAUSED_RAIN' && (
-            <p className="mt-1.5 text-[11px] font-semibold text-amber-700">
+            <p className="mt-1.5 text-[11px] font-semibold text-amber-800">
               Active 5-Day / 6-Day Routine Passes auto-extended by +1 day!
             </p>
           )}
         </div>
       </div>
 
-      {/* Batch-Prep Summary View */}
-      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-        <div className="flex items-center justify-between gap-2">
-          <h3 className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
-            <Layers className="h-4 w-4 text-emerald-600" /> {t('batchPrepTitle')}
-          </h3>
-          <div className="flex items-center gap-1.5 text-[11px]">
-            <label className="font-semibold text-slate-500">{t('slotCapTitle')}:</label>
-            <input
-              type="number"
-              min={1}
-              max={100}
-              value={stall.slotCapacity || 15}
-              onChange={(e) => onUpdateSlotCapacity(stall.id, Number(e.target.value) || 1)}
-              className="w-12 rounded-md border border-slate-300 px-1.5 py-0.5 text-center font-bold"
-            />
-          </div>
-        </div>
-
-        <div className="mt-3 space-y-2">
-          {Object.keys(batchSummary).length === 0 ? (
-            <p className="text-xs text-slate-500">{t('noOrders')}</p>
-          ) : (
-            Object.entries(batchSummary).map(([slot, itemsObj]) => (
-              <div
-                key={slot}
-                className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3"
+      {/* Zero-Touch Automation Smart Prompts */}
+      {(weather?.rainModeRecommended && stall.rainMode === 'NORMAL') ||
+      clearOutHint.shouldSuggest ||
+      hygieneHint.isDue ? (
+        <div className="space-y-2">
+          {weather?.rainModeRecommended && stall.rainMode === 'NORMAL' && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-pd-tertiary/30 bg-pd-tertiary/10 px-4 py-3 text-xs text-pd-ink">
+              <span className="font-semibold">
+                <strong className="text-pd-tertiary">Rain Forecast:</strong>{' '}
+                {weather.precipitationProb ?? 0}% chance next 3h. Switch to Shelter Drop?
+              </span>
+              <button
+                onClick={() => onSetRainMode(stall.id, 'SHELTER_DROP')}
+                className="rounded-full bg-pd-tertiary px-3.5 py-1.5 text-[11px] font-bold text-white"
               >
-                <p className="text-xs font-black uppercase tracking-wide text-emerald-800">
-                  {slot} Batch
+                Enable Shelter Drop
+              </button>
+            </div>
+          )}
+
+          {clearOutHint.shouldSuggest && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-pd-primary/30 bg-pd-surface-container px-4 py-3 text-xs text-pd-ink">
+              <span className="font-semibold">
+                <strong className="text-pd-primary">Clear-Out Auto-Alert:</strong>{' '}
+                {clearOutHint.remainingStock} trays left · {clearOutHint.minsUntilClose}m to close.
+              </span>
+              <button
+                onClick={() => onToggleClearOut(stall.id)}
+                className="rounded-full bg-pd-primary px-3.5 py-1.5 text-[11px] font-bold text-white"
+              >
+                Activate -25%
+              </button>
+            </div>
+          )}
+
+          {hygieneHint.isDue && (
+            <div className="rounded-2xl border border-pd-warning/40 bg-amber-50 px-4 py-2.5 text-xs font-semibold text-amber-950">
+              Weekly Hygiene Check overdue
+              {hygieneHint.daysAgo !== null ? ` (${hygieneHint.daysAgo} days ago)` : ''} —
+              Ask Admin to refresh your Verified Clean badge.
+            </div>
+          )}
+        </div>
+      ) : null}
+
+      {/* Next-Day Prep Forecast Card (Zero-Touch Automation) */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-pd-outline-variant bg-pd-surface-low px-4 py-3">
+        <div>
+          <p className="text-[10px] font-bold uppercase tracking-wide text-pd-secondary">
+            Tomorrow&apos;s Auto Prep Forecast
+          </p>
+          <p className="text-xs text-pd-ink-muted">
+            {prepForecast.confirmedPasses} Routine Pass + {prepForecast.estimatedWalkIn} est.
+            walk-in buffer
+          </p>
+        </div>
+        <span className="rounded-full bg-pd-secondary-container px-3 py-1 font-mono text-sm font-bold text-pd-on-secondary-container tabular-nums">
+          Prep {prepForecast.recommendedTotal} trays
+        </span>
+      </div>
+
+      {/* Incoming 2 Mins Away Curbside Ping Banner (Stitch signature Terracotta alert) */}
+      {stallOrders
+        .filter((o) => o.twoMinsAway)
+        .map((ping) => (
+          <div
+            key={ping.id}
+            className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-pd-primary p-4 text-pd-on-primary shadow-sm"
+          >
+            <div className="flex items-center gap-3">
+              <BellRing className="h-6 w-6 shrink-0 animate-pulse" />
+              <div>
+                <p className="font-mono text-xs font-bold tabular-nums">
+                  2 MINS AWAY · Code #{ping.code}
                 </p>
-                <ul className="mt-1 space-y-1 text-xs text-slate-800">
-                  {Object.entries(itemsObj).map(([itemName, info]) => {
-                    const breakdown = [
-                      info.regular > 0 ? `${info.regular} Regular` : null,
-                      ...Object.entries(info.mods).map(([k, v]) => `${v} ${k}`),
-                    ]
-                      .filter(Boolean)
-                      .join(', ');
-                    return (
-                      <li key={itemName} className="font-semibold">
-                        <span className="font-black text-emerald-900">{info.total}×</span>{' '}
-                        {itemName} — <span className="text-slate-600">{breakdown}</span>
-                      </li>
-                    );
-                  })}
-                </ul>
+                <p className="text-xs text-pd-on-primary-container">
+                  {ping.qty}× {ping.itemName}
+                  {ping.customizations?.length > 0
+                    ? ` (${ping.customizations.join(', ')})`
+                    : ''}{' '}
+                  · Curbside
+                </p>
               </div>
-            ))
-          )}
-        </div>
-      </div>
+            </div>
+            <button
+              onClick={() => onMarkOrderPickedUp(ping.id)}
+              className="rounded-full bg-pd-surface-lowest px-4 py-2 text-xs font-bold text-pd-ink hover:bg-pd-surface-low"
+            >
+              Handed Off
+            </button>
+          </div>
+        ))}
 
-      {/* Live Pickup Queue */}
-      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-        <h3 className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
-          <BellRing className="h-4 w-4 text-emerald-600" /> {t('liveQueueTitle')}
-        </h3>
-        <div className="mt-3 space-y-2">
-          {stallOrders.length === 0 ? (
-            <p className="text-xs text-slate-500">{t('noOrders')}</p>
-          ) : (
-            stallOrders.map((ord) => (
-              <div
-                key={ord.id}
-                className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 ${
-                  ord.twoMinsAway
-                    ? 'border-amber-400 bg-amber-50 ring-2 ring-amber-200'
-                    : 'border-slate-200 bg-slate-50'
-                }`}
-              >
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <p className="text-sm font-extrabold text-slate-900">
-                      #{ord.code} — {ord.qty}× {ord.itemName}
-                    </p>
-                    {ord.twoMinsAway && (
-                      <span className="animate-pulse rounded-full bg-amber-500 px-2 py-0.5 text-[10px] font-black text-white">
-                        2 MINS AWAY!
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-xs text-slate-500">
-                    Slot {ord.slot} • {ord.routineType}
-                    {ord.customizations?.length > 0
-                      ? ` • ${ord.customizations.join(', ')}`
-                      : ''}
-                  </p>
-                </div>
-
-                <button
-                  onClick={() => onMarkOrderPickedUp(ord.id)}
-                  className="inline-flex min-h-[38px] shrink-0 items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700"
-                >
-                  <CheckCircle2 className="h-4 w-4" /> {t('markPickedUp')}
-                </button>
-              </div>
-            ))
-          )}
-        </div>
-      </div>
-
-      {/* One-Tap Live Stock Counter + Stock Buffer Rule */}
-      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+      {/* Giant One-Handed Live Stock Counter + Walk-In Buffer */}
+      <div className="rounded-2xl border border-pd-outline-variant bg-pd-surface-lowest p-4 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h3 className="text-sm font-extrabold text-slate-900">
+            <h3 className="font-headline text-base font-bold text-pd-ink">
               {t('stockCounterTitle')}
             </h3>
-            <p className="text-xs text-slate-500">{t('stockCounterHint')}</p>
+            <p className="text-xs text-pd-ink-muted">{t('stockCounterHint')}</p>
           </div>
           <button
             onClick={() => setShowOnboarding(true)}
-            className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-3 py-2 text-xs font-bold text-white hover:bg-slate-800"
+            className="inline-flex items-center gap-1 rounded-full bg-pd-ink px-3.5 py-2 text-xs font-semibold text-pd-surface hover:opacity-90"
           >
             <PlusCircle className="h-4 w-4" /> {t('addFromTemplate')}
           </button>
@@ -397,44 +483,53 @@ export default function PartnerApp({
             return (
               <div
                 key={item.id}
-                className="rounded-xl border border-slate-200 bg-slate-50/70 p-3"
+                className="rounded-2xl border border-pd-outline-variant bg-pd-surface-low p-3.5"
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="min-w-0">
-                    <p className="text-sm font-extrabold text-slate-900">{item.name}</p>
-                    <p className="text-xs text-slate-500">
-                      ₹{item.price} • {item.season} • Listed cap: {listedMax}
+                    <p className="text-sm font-bold text-pd-ink">{item.name}</p>
+                    <p className="font-mono text-xs text-pd-ink-muted tabular-nums">
+                      ₹{item.price} · {item.season} · Cap {listedMax}
                     </p>
                   </div>
+                  <span
+                    className={`font-mono text-3xl font-bold tabular-nums ${
+                      item.stock === 0 ? 'text-pd-error' : 'text-pd-ink'
+                    }`}
+                  >
+                    {item.stock}
+                  </span>
+                </div>
 
-                  <div className="flex shrink-0 items-center gap-2">
-                    <button
-                      onClick={() => onUpdateStock(stall.id, item.id, -1)}
-                      className="flex h-11 w-11 items-center justify-center rounded-xl bg-slate-200 text-slate-900 active:scale-95"
-                      aria-label={`Decrease ${item.name} stock`}
-                    >
-                      <Minus className="h-5 w-5" />
-                    </button>
-                    <span
-                      className={`w-9 text-center text-lg font-black ${
-                        item.stock === 0 ? 'text-rose-600' : 'text-slate-900'
-                      }`}
-                    >
-                      {item.stock}
-                    </span>
-                    <button
-                      onClick={() => onUpdateStock(stall.id, item.id, 1)}
-                      className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-600 text-white active:scale-95"
-                      aria-label={`Increase ${item.name} stock`}
-                    >
-                      <Plus className="h-5 w-5" />
-                    </button>
-                  </div>
+                {/* Giant -1 / +1 / SOLD OUT pills (Matches Stitch Partner) */}
+                <div className="mt-3 grid grid-cols-3 gap-2">
+                  <button
+                    onClick={() => onUpdateStock(stall.id, item.id, -1)}
+                    className="min-h-[48px] rounded-full border border-pd-outline-variant bg-pd-surface-container font-headline text-xl font-bold text-pd-ink active:scale-95"
+                    aria-label={`Decrease ${item.name} stock`}
+                  >
+                    -1
+                  </button>
+                  <button
+                    onClick={() => onUpdateStock(stall.id, item.id, 1)}
+                    className="min-h-[48px] rounded-full border border-pd-outline-variant bg-pd-surface-container font-headline text-xl font-bold text-pd-ink active:scale-95"
+                    aria-label={`Increase ${item.name} stock`}
+                  >
+                    +1
+                  </button>
+                  <button
+                    onClick={() => {
+                      if (item.stock > 0) onUpdateStock(stall.id, item.id, -item.stock);
+                    }}
+                    className="min-h-[48px] rounded-full bg-pd-error-container text-xs font-bold text-pd-on-error-container hover:opacity-90 active:scale-95"
+                  >
+                    SOLD OUT
+                  </button>
                 </div>
 
                 {/* Stock Buffer Rule Controls */}
-                <div className="mt-2.5 grid grid-cols-3 gap-2 border-t border-slate-200/80 pt-2 text-[11px]">
-                  <label className="flex flex-col font-semibold text-slate-600">
+                <div className="mt-3 grid grid-cols-3 gap-2 border-t border-pd-outline-variant/60 pt-2.5 text-[11px]">
+                  <label className="flex flex-col font-semibold text-pd-ink-muted">
                     {t('prepared')}
                     <input
                       type="number"
@@ -448,10 +543,10 @@ export default function PartnerApp({
                           item.walkInBuffer || 0
                         )
                       }
-                      className="mt-0.5 rounded-md border border-slate-300 bg-white px-2 py-1 font-bold text-slate-900"
+                      className="mt-0.5 rounded-xl border border-pd-outline-variant bg-pd-surface-lowest px-2.5 py-1 font-mono font-bold text-pd-ink tabular-nums"
                     />
                   </label>
-                  <label className="flex flex-col font-semibold text-slate-600">
+                  <label className="flex flex-col font-semibold text-pd-ink-muted">
                     {t('bufferLabel')}
                     <input
                       type="number"
@@ -465,14 +560,14 @@ export default function PartnerApp({
                           Number(e.target.value) || 0
                         )
                       }
-                      className="mt-0.5 rounded-md border border-slate-300 bg-white px-2 py-1 font-bold text-slate-900"
+                      className="mt-0.5 rounded-xl border border-pd-outline-variant bg-pd-surface-lowest px-2.5 py-1 font-mono font-bold text-pd-ink tabular-nums"
                     />
                   </label>
-                  <div className="flex flex-col justify-center rounded-md bg-emerald-50 px-2 py-1 text-center">
-                    <span className="text-[10px] font-semibold text-emerald-700">
+                  <div className="flex flex-col justify-center rounded-xl bg-pd-secondary-container/50 px-2 py-1 text-center">
+                    <span className="text-[10px] font-semibold text-pd-on-secondary-container">
                       On App
                     </span>
-                    <span className="text-sm font-black text-emerald-900">
+                    <span className="font-mono text-sm font-bold text-pd-on-secondary-container tabular-nums">
                       {listedMax}
                     </span>
                   </div>
@@ -483,31 +578,181 @@ export default function PartnerApp({
         </div>
       </div>
 
-      {/* Today's Sold vs Unsold Tracker */}
-      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-        <h3 className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
-          <BarChart3 className="h-4 w-4 text-emerald-600" /> {t('todayTracker')}
+      {/* Batch-Prep Summary View */}
+      <div className="rounded-2xl border border-pd-outline-variant bg-pd-surface-lowest p-4 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="flex items-center gap-2 font-headline text-base font-bold text-pd-ink">
+            <Layers className="h-4 w-4 text-pd-primary" /> {t('batchPrepTitle')}
+          </h3>
+          <span className="font-mono text-xs font-semibold text-pd-primary tabular-nums">
+            {totalPendingOrders} bowls total
+          </span>
+        </div>
+
+        <div className="mt-2 flex items-center gap-2 text-[11px]">
+          <label className="font-semibold text-pd-ink-muted">{t('slotCapTitle')}:</label>
+          <input
+            type="number"
+            min={1}
+            max={100}
+            value={stall.slotCapacity || 15}
+            onChange={(e) => onUpdateSlotCapacity(stall.id, Number(e.target.value) || 1)}
+            className="w-14 rounded-lg border border-pd-outline-variant bg-pd-surface-low px-2 py-0.5 text-center font-mono font-bold text-pd-ink"
+          />
+        </div>
+
+        <div className="mt-3 space-y-2.5">
+          {Object.keys(batchSummary).length === 0 ? (
+            <p className="text-xs text-pd-ink-muted">{t('noOrders')}</p>
+          ) : (
+            Object.entries(batchSummary).map(([slot, itemsObj]) => (
+              <div
+                key={slot}
+                className="rounded-2xl border border-pd-outline-variant bg-pd-surface-low p-3"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="rounded-lg bg-pd-primary px-2.5 py-1 font-mono text-xs font-bold text-pd-on-primary tabular-nums">
+                    {slot}
+                  </span>
+                  <span className="text-[11px] font-bold text-pd-secondary">Prep now</span>
+                </div>
+                <ul className="mt-2 space-y-1 text-xs text-pd-ink">
+                  {Object.entries(itemsObj).map(([itemName, info]) => {
+                    const breakdown = [
+                      info.regular > 0 ? `${info.regular}x Regular` : null,
+                      ...Object.entries(info.mods).map(([k, v]) => `${v}x ${k}`),
+                    ]
+                      .filter(Boolean)
+                      .join(' · ');
+                    return (
+                      <li key={itemName} className="font-semibold">
+                        <span className="font-mono font-bold text-pd-primary tabular-nums">
+                          {info.total}×
+                        </span>{' '}
+                        {itemName} —{' '}
+                        <span className="font-normal text-pd-ink-muted">{breakdown}</span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+
+      {/* Live Pickup Queue */}
+      <div className="rounded-2xl border border-pd-outline-variant bg-pd-surface-lowest p-4 shadow-sm">
+        <h3 className="flex items-center gap-2 font-headline text-base font-bold text-pd-ink">
+          <BellRing className="h-4 w-4 text-pd-primary" /> {t('liveQueueTitle')}
         </h3>
+        <div className="mt-3 space-y-2">
+          {stallOrders.length === 0 ? (
+            <p className="text-xs text-pd-ink-muted">{t('noOrders')}</p>
+          ) : (
+            stallOrders.map((ord) => (
+              <div
+                key={ord.id}
+                className={`flex flex-wrap items-center justify-between gap-2 rounded-2xl border p-3 ${
+                  ord.twoMinsAway
+                    ? 'border-pd-primary bg-pd-surface-container ring-2 ring-pd-primary/20'
+                    : 'border-pd-outline-variant bg-pd-surface-low'
+                }`}
+              >
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <p className="font-mono text-sm font-bold text-pd-ink tabular-nums">
+                      #{ord.code} — {ord.qty}× {ord.itemName}
+                    </p>
+                    {ord.twoMinsAway && (
+                      <span className="rounded-full bg-pd-primary px-2 py-0.5 text-[10px] font-bold text-white">
+                        2 MINS AWAY!
+                      </span>
+                    )}
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                        ord.paymentStatus === 'CLAIMED_PAID'
+                          ? 'bg-amber-100 text-amber-900'
+                          : 'bg-pd-surface-container text-pd-ink-muted'
+                      }`}
+                    >
+                      {ord.paymentStatus === 'CLAIMED_PAID'
+                        ? 'Check UPI App'
+                        : 'Pay at Pickup'}
+                    </span>
+                  </div>
+                  <p className="text-xs text-pd-ink-muted">
+                    Slot {ord.slot} · {ord.routineType}
+                    {ord.customizations?.length > 0
+                      ? ` · ${ord.customizations.join(', ')}`
+                      : ''}
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <button
+                    onClick={() => onMarkOrderPickedUp(ord.id)}
+                    className="inline-flex min-h-[38px] shrink-0 items-center gap-1 rounded-full bg-pd-secondary px-3.5 py-1.5 text-xs font-semibold text-white hover:opacity-90"
+                  >
+                    <CheckCircle2 className="h-4 w-4" /> {t('markPickedUp')}
+                  </button>
+                  {onCancelNoShowOrder && (
+                    <button
+                      onClick={() => onCancelNoShowOrder(ord.id)}
+                      className="inline-flex min-h-[38px] shrink-0 items-center gap-1 rounded-full border border-pd-error/30 bg-pd-error-container px-3 py-1.5 text-[11px] font-bold text-pd-on-error-container hover:opacity-90"
+                      title="Mark buyer as no-show and return stock (+1)"
+                    >
+                      <UserX className="h-3.5 w-3.5" /> No-Show
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+
+      {/* Today's Sold vs Unsold Tracker */}
+      <div className="rounded-2xl border border-pd-outline-variant bg-pd-surface-lowest p-4 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="flex items-center gap-2 font-headline text-base font-bold text-pd-ink">
+            <BarChart3 className="h-4 w-4 text-pd-primary" /> {t('todayTracker')}
+          </h3>
+          <button
+            onClick={handleExportSalesCsv}
+            className="inline-flex items-center gap-1 rounded-full border border-pd-outline-variant bg-pd-surface-low px-3 py-1.5 text-[11px] font-semibold text-pd-ink hover:bg-pd-surface-container"
+          >
+            <Download className="h-3.5 w-3.5 text-pd-primary" /> Export Sales CSV
+          </button>
+        </div>
         <div className="mt-3 grid grid-cols-3 gap-2 text-center">
-          <div className="rounded-xl bg-slate-50 p-3">
-            <p className="text-[11px] font-semibold text-slate-500">{t('prepared')}</p>
-            <p className="text-xl font-black text-slate-900">{totalPrepared}</p>
+          <div className="rounded-2xl bg-pd-surface-low p-3">
+            <p className="text-[11px] font-semibold text-pd-ink-muted">{t('prepared')}</p>
+            <p className="font-mono text-2xl font-bold text-pd-ink tabular-nums">
+              {totalPrepared}
+            </p>
           </div>
-          <div className="rounded-xl bg-emerald-50 p-3">
-            <p className="text-[11px] font-semibold text-emerald-700">{t('sold')}</p>
-            <p className="text-xl font-black text-emerald-700">{totalSold}</p>
+          <div className="rounded-2xl bg-pd-secondary-container/45 p-3">
+            <p className="text-[11px] font-semibold text-pd-on-secondary-container">
+              {t('sold')}
+            </p>
+            <p className="font-mono text-2xl font-bold text-pd-on-secondary-container tabular-nums">
+              {totalSold}
+            </p>
           </div>
-          <div className="rounded-xl bg-amber-50 p-3">
-            <p className="text-[11px] font-semibold text-amber-700">{t('remaining')}</p>
-            <p className="text-xl font-black text-amber-700">{totalRemaining}</p>
+          <div className="rounded-2xl bg-pd-surface-container p-3">
+            <p className="text-[11px] font-semibold text-pd-primary">{t('remaining')}</p>
+            <p className="font-mono text-2xl font-bold text-pd-primary tabular-nums">
+              {totalRemaining}
+            </p>
           </div>
         </div>
       </div>
 
       {/* Seasonal Analytics Card */}
-      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+      <div className="rounded-2xl border border-pd-outline-variant bg-pd-surface-lowest p-4 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-sm font-extrabold text-slate-900">
+          <h3 className="font-headline text-base font-bold text-pd-ink">
             {t('seasonalAnalytics')}
           </h3>
           <div className="flex gap-1">
@@ -515,10 +760,10 @@ export default function PartnerApp({
               <button
                 key={season}
                 onClick={() => setSeasonTab(season)}
-                className={`rounded-md px-2 py-1 text-[10px] font-bold ${
+                className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${
                   seasonTab === season
-                    ? 'bg-emerald-600 text-white'
-                    : 'bg-slate-100 text-slate-600'
+                    ? 'bg-pd-primary text-pd-on-primary'
+                    : 'bg-pd-surface-low text-pd-ink-muted'
                 }`}
               >
                 {season}
@@ -531,21 +776,27 @@ export default function PartnerApp({
           {seasonalData.map((row) => {
             const pct = Math.round((row.sold / Math.max(1, row.prepared)) * 100);
             return (
-              <div key={row.item} className="rounded-lg bg-slate-50 p-2.5">
+              <div key={row.item} className="rounded-xl bg-pd-surface-low p-3">
                 <div className="flex items-center justify-between gap-2 text-xs">
-                  <span className="font-bold text-slate-800">{row.item}</span>
-                  <span className="font-black text-emerald-700">{pct}% sold</span>
+                  <span className="font-semibold text-pd-ink">{row.item}</span>
+                  <span className="font-mono font-bold text-pd-secondary tabular-nums">
+                    {pct}% sold
+                  </span>
                 </div>
-                <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-slate-200">
+                <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-pd-surface-high">
                   <div
                     className={`h-full rounded-full ${
-                      pct >= 80 ? 'bg-emerald-600' : pct >= 65 ? 'bg-amber-500' : 'bg-rose-500'
+                      pct >= 80
+                        ? 'bg-pd-secondary'
+                        : pct >= 65
+                        ? 'bg-pd-warning'
+                        : 'bg-pd-error'
                     }`}
                     style={{ width: `${pct}%` }}
                   />
                 </div>
-                <p className="mt-1 text-[11px] text-slate-500">
-                  Prepared: {row.prepared} • Sold: {row.sold} • Unsold: {row.unsold}
+                <p className="mt-1 font-mono text-[11px] text-pd-ink-muted tabular-nums">
+                  Prepared: {row.prepared} · Sold: {row.sold} · Unsold: {row.unsold}
                 </p>
               </div>
             );
@@ -555,20 +806,20 @@ export default function PartnerApp({
 
       {/* 2-Minute Menu Template Onboarding Drawer */}
       {showOnboarding && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-2 sm:items-center sm:p-4">
-          <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-pd-ink/50 p-2 sm:items-center sm:p-4">
+          <div className="w-full max-w-md rounded-3xl border border-pd-outline-variant bg-pd-surface-lowest p-5 shadow-2xl">
             <div className="flex items-center justify-between">
               <div>
-                <p className="text-[11px] font-bold uppercase text-emerald-700">
+                <p className="text-[11px] font-bold uppercase text-pd-primary">
                   2-Minute Stall Setup
                 </p>
-                <h3 className="text-lg font-extrabold text-slate-900">
+                <h3 className="font-headline text-lg font-bold text-pd-ink">
                   Add from Menu Template
                 </h3>
               </div>
               <button
                 onClick={() => setShowOnboarding(false)}
-                className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"
+                className="rounded-full p-1.5 text-pd-ink-muted hover:bg-pd-surface-low"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -580,10 +831,10 @@ export default function PartnerApp({
                   key={tpl.name}
                   type="button"
                   onClick={() => setTemplateDraft({ ...tpl })}
-                  className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${
+                  className={`rounded-full px-3 py-1 text-[11px] font-semibold ${
                     templateDraft.name === tpl.name
-                      ? 'bg-emerald-600 text-white'
-                      : 'bg-slate-100 text-slate-700'
+                      ? 'bg-pd-primary text-pd-on-primary'
+                      : 'border border-pd-outline-variant bg-pd-surface-low text-pd-ink'
                   }`}
                 >
                   {tpl.name}
@@ -592,19 +843,19 @@ export default function PartnerApp({
             </div>
 
             <div className="mt-4 space-y-2.5 text-xs">
-              <label className="block font-semibold text-slate-700">
+              <label className="block font-semibold text-pd-ink-muted">
                 Item Name
                 <input
                   value={templateDraft.name}
                   onChange={(e) =>
                     setTemplateDraft({ ...templateDraft, name: e.target.value })
                   }
-                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  className="mt-1 w-full rounded-xl border border-pd-outline-variant bg-pd-surface-low px-3 py-2 text-sm text-pd-ink"
                 />
               </label>
 
               <div className="grid grid-cols-2 gap-2">
-                <label className="block font-semibold text-slate-700">
+                <label className="block font-semibold text-pd-ink-muted">
                   Price (₹)
                   <input
                     type="number"
@@ -612,17 +863,17 @@ export default function PartnerApp({
                     onChange={(e) =>
                       setTemplateDraft({ ...templateDraft, price: e.target.value })
                     }
-                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-bold"
+                    className="mt-1 w-full rounded-xl border border-pd-outline-variant bg-pd-surface-low px-3 py-2 font-mono text-sm font-bold text-pd-ink"
                   />
                 </label>
-                <label className="block font-semibold text-slate-700">
+                <label className="block font-semibold text-pd-ink-muted">
                   Season Tag
                   <select
                     value={templateDraft.season}
                     onChange={(e) =>
                       setTemplateDraft({ ...templateDraft, season: e.target.value })
                     }
-                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                    className="mt-1 w-full rounded-xl border border-pd-outline-variant bg-pd-surface-low px-3 py-2 text-sm text-pd-ink"
                   >
                     <option value="ALL_YEAR">ALL_YEAR</option>
                     <option value="SUMMER">SUMMER</option>
@@ -633,7 +884,7 @@ export default function PartnerApp({
               </div>
 
               <div className="grid grid-cols-2 gap-2">
-                <label className="block font-semibold text-slate-700">
+                <label className="block font-semibold text-pd-ink-muted">
                   Total Prepared
                   <input
                     type="number"
@@ -641,10 +892,10 @@ export default function PartnerApp({
                     onChange={(e) =>
                       setTemplateDraft({ ...templateDraft, prepared: e.target.value })
                     }
-                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-bold"
+                    className="mt-1 w-full rounded-xl border border-pd-outline-variant bg-pd-surface-low px-3 py-2 font-mono text-sm font-bold text-pd-ink"
                   />
                 </label>
-                <label className="block font-semibold text-slate-700">
+                <label className="block font-semibold text-pd-ink-muted">
                   Walk-In Cash Buffer
                   <input
                     type="number"
@@ -652,14 +903,14 @@ export default function PartnerApp({
                     onChange={(e) =>
                       setTemplateDraft({ ...templateDraft, walkInBuffer: e.target.value })
                     }
-                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-bold"
+                    className="mt-1 w-full rounded-xl border border-pd-outline-variant bg-pd-surface-low px-3 py-2 font-mono text-sm font-bold text-pd-ink"
                   />
                 </label>
               </div>
 
-              <p className="rounded-lg bg-emerald-50 px-3 py-2 font-semibold text-emerald-800">
+              <p className="rounded-xl bg-pd-secondary-container/45 px-3 py-2 font-semibold text-pd-on-secondary-container">
                 Listed on ProtiDesk:{' '}
-                <strong>
+                <strong className="font-mono tabular-nums">
                   {Math.max(
                     0,
                     (Number(templateDraft.prepared) || 0) -
@@ -672,9 +923,100 @@ export default function PartnerApp({
 
             <button
               onClick={handleAddTemplate}
-              className="mt-4 w-full rounded-xl bg-emerald-600 py-3 text-sm font-extrabold text-white hover:bg-emerald-700"
+              className="mt-4 w-full rounded-full bg-pd-primary py-3 text-sm font-bold text-pd-on-primary hover:bg-pd-primary-container"
             >
               Add Item to {stall.name}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {showMorningWizard && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-pd-ink/50 p-2 sm:items-center sm:p-4">
+          <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-3xl border border-pd-outline-variant bg-pd-surface-lowest p-5 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-wide text-pd-primary">
+                  1-Tap Daily Launch
+                </p>
+                <h3 className="font-headline text-lg font-bold text-pd-ink">
+                  Morning Start Wizard
+                </h3>
+              </div>
+              <button
+                onClick={() => setShowMorningWizard(false)}
+                className="rounded-full p-1.5 text-pd-ink-muted hover:bg-pd-surface-low"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <p className="mt-1 text-xs text-pd-ink-muted">
+              Confirm today&apos;s fresh batch &amp; cash walk-in buffer. Tapping Open will
+              also refresh your GPS check-in pin.
+            </p>
+
+            <div className="mt-4 space-y-2.5">
+              {wizardItems.map((wi) => (
+                <div
+                  key={wi.id}
+                  className="rounded-2xl border border-pd-outline-variant bg-pd-surface-low p-3"
+                >
+                  <p className="text-xs font-bold text-pd-ink">{wi.name}</p>
+                  <div className="mt-2 grid grid-cols-3 gap-2 text-[11px]">
+                    <label className="font-semibold text-pd-ink-muted">
+                      Prepared
+                      <input
+                        type="number"
+                        min={0}
+                        value={wi.prepared}
+                        onChange={(e) =>
+                          setWizardItems((prev) =>
+                            prev.map((x) =>
+                              x.id === wi.id
+                                ? { ...x, prepared: Number(e.target.value) || 0 }
+                                : x
+                            )
+                          )
+                        }
+                        className="mt-0.5 w-full rounded-lg border border-pd-outline-variant bg-pd-surface-lowest px-2 py-1 font-mono font-bold text-pd-ink"
+                      />
+                    </label>
+                    <label className="font-semibold text-pd-ink-muted">
+                      Cash Buffer
+                      <input
+                        type="number"
+                        min={0}
+                        value={wi.walkInBuffer}
+                        onChange={(e) =>
+                          setWizardItems((prev) =>
+                            prev.map((x) =>
+                              x.id === wi.id
+                                ? { ...x, walkInBuffer: Number(e.target.value) || 0 }
+                                : x
+                            )
+                          )
+                        }
+                        className="mt-0.5 w-full rounded-lg border border-pd-outline-variant bg-pd-surface-lowest px-2 py-1 font-mono font-bold text-pd-ink"
+                      />
+                    </label>
+                    <div className="flex flex-col justify-center rounded-lg bg-pd-secondary-container/50 px-2 py-1 text-center">
+                      <span className="text-[10px] font-semibold text-pd-on-secondary-container">
+                        App Stock
+                      </span>
+                      <span className="font-mono text-sm font-bold text-pd-on-secondary-container tabular-nums">
+                        {Math.max(0, (Number(wi.prepared) || 0) - (Number(wi.walkInBuffer) || 0))}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <button
+              onClick={handleConfirmMorningStart}
+              className="mt-4 flex w-full items-center justify-center gap-2 rounded-full bg-pd-secondary py-3 text-sm font-bold text-white hover:opacity-90"
+            >
+              <Sunrise className="h-4 w-4" /> Pin Spot &amp; Open Stall Now
             </button>
           </div>
         </div>

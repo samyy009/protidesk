@@ -1,0 +1,24 @@
+# ProtiDesk Code Owners
+# GitHub automatically requests reviews from these owners when matching files change.
+# Update assignments anytime as your roles evolve.
+
+# Default: both co-developers review shared files
+*                           @samyy009 @NandeeshMN
+
+# Buyer App, Map & QR Standees
+/src/pages/BuyerApp.jsx     @samyy009
+/src/pages/StallPage.jsx    @samyy009
+/src/components/StallMap.jsx @samyy009
+/src/components/QrStandeeModal.jsx @samyy009
+
+# Partner App, Admin Panel, Database & Services
+/src/pages/PartnerApp.jsx   @NandeeshMN
+/src/pages/AdminPanel.jsx   @NandeeshMN
+/src/services/              @NandeeshMN
+/supabase/                  @NandeeshMN
+
+# Shared Core (both review)
+/src/App.jsx                @samyy009 @NandeeshMN
+/src/data/mockStalls.js     @samyy009 @NandeeshMN
+/package.json               @samyy009 @NandeeshMN
+/vite.config.js             @samyy009 @NandeeshMN

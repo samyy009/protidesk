@@ -2,11 +2,25 @@
  * Zero-cost Audio Chime Alerts using the Web Audio API.
  * No external MP3 files required.
  */
+const MUTE_KEY = 'protidesk_audio_muted_v1';
 let audioCtx = null;
-let isMuted = false;
+let isMuted = (() => {
+  try {
+    return typeof localStorage !== 'undefined' && localStorage.getItem(MUTE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+})();
 
 export function setAudioMuted(next) {
   isMuted = Boolean(next);
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(MUTE_KEY, String(isMuted));
+    }
+  } catch {
+    // ignore storage errors
+  }
 }
 
 export function getAudioMuted() {

@@ -9,7 +9,7 @@ import {
   Navigation,
   Zap,
   Sparkles,
-  Heart,
+  Star,
   Ticket,
   AlertTriangle,
   Copy,
@@ -18,10 +18,14 @@ import {
   ArrowRight,
   ExternalLink,
   Smartphone,
+  Flame,
+  MessageCircle,
+  Dumbbell,
 } from 'lucide-react';
 import StallMap from '../components/StallMap';
 import { PICKUP_SLOTS, CUSTOMIZATION_OPTIONS } from '../data/mockStalls';
 import { distanceMeters, formatDistance } from '../utils/geo';
+import { loadLocalState, saveLocalState } from '../services/supabaseClient';
 import { useT } from '../i18n/translations';
 
 export default function BuyerApp({
@@ -38,33 +42,67 @@ export default function BuyerApp({
   onTwoMinsAway,
   onActivatePass,
   onSaveUsual,
+  onClaimOrderPaid,
   focusStallId = null,
 }) {
   const t = useT(lang);
-  const [routine, setRoutine] = useState('5-Day Office (Mon-Fri)');
+  const [routine, setRoutine] = useState('Office · Mon–Fri');
   const [filter, setFilter] = useState('ALL');
   const [selectedStallId, setSelectedStallId] = useState(focusStallId);
 
-  // Bowl Customizer Modal state
-  const [customizing, setCustomizing] = useState(null); // { stall, item }
+  const [customizing, setCustomizing] = useState(null);
   const [selectedMods, setSelectedMods] = useState([]);
   const [selectedSlot, setSelectedSlot] = useState('08:30 AM');
   const [saveAsUsualChecked, setSaveAsUsualChecked] = useState(false);
 
-  // Direct UPI Pay Modal state
   const [upiOrder, setUpiOrder] = useState(null);
   const [copiedUpi, setCopiedUpi] = useState(false);
+  const [proteinGoal, setProteinGoal] = useState(() =>
+    loadLocalState('protidesk_protein_goal_v1', 100)
+  );
+
+  const handleSetProteinGoal = (goal) => {
+    setProteinGoal(goal);
+    saveLocalState('protidesk_protein_goal_v1', goal);
+  };
+
+  // Compute daily protein logged & savings vs. typical ₹45 delivery app fee
+  const totalOrdersCount = orders.filter((o) => o.status !== 'CANCELLED').length;
+  const estSavingsInr = totalOrdersCount * 45;
+  const streakDays = Math.min(7, Math.max(1, totalOrdersCount));
+  const loggedProteinGrams = useMemo(() => {
+    const itemProteinMap = {};
+    stalls.forEach((s) =>
+      (s.items || []).forEach((i) => {
+        itemProteinMap[i.id] = i.proteinGrams ?? 16;
+        itemProteinMap[i.name] = i.proteinGrams ?? 16;
+      })
+    );
+    return orders
+      .filter((o) => o.status !== 'CANCELLED')
+      .reduce(
+        (sum, o) =>
+          sum + (itemProteinMap[o.itemId] ?? itemProteinMap[o.itemName] ?? 16) * (o.qty || 1),
+        0
+      );
+  }, [orders, stalls]);
+  const proteinPct = Math.min(100, Math.round((loggedProteinGrams / Math.max(1, proteinGoal)) * 100));
+
+  const buildWhatsAppLink = (stall, order) => {
+    const phone = stall?.phone ? stall.phone.replace(/\D/g, '') : '';
+    const msg = encodeURIComponent(
+      `Hi ${stall?.name || 'Stall'}, ProtiDesk pickup #${order.code}: ${order.qty}x ${order.itemName} (Slot ${order.slot}).`
+    );
+    return phone ? `https://wa.me/${phone}?text=${msg}` : `https://wa.me/?text=${msg}`;
+  };
 
   const visibleStalls = useMemo(() => {
     const base = stalls.filter((s) => s.approvalStatus !== 'SUSPENDED');
-    if (focusStallId) {
-      return base.filter((s) => s.id === focusStallId);
-    }
+    if (focusStallId) return base.filter((s) => s.id === focusStallId);
     if (filter === 'ALL') return base;
     return base.filter((s) => s.category === filter);
   }, [stalls, filter, focusStallId]);
 
-  // Helper: count active orders in a stall's pickup slot
   const getSlotBookedCount = (stallId, slot) =>
     orders
       .filter((o) => o.stallId === stallId && o.slot === slot && o.status !== 'CANCELLED')
@@ -75,7 +113,6 @@ export default function BuyerApp({
     return PICKUP_SLOTS.find((slot) => getSlotBookedCount(stall.id, slot) < cap) || null;
   };
 
-  // Smart Swap detection: if buyer's active pass stall (or focused stall) is paused/closed
   const smartSwapInfo = useMemo(() => {
     const regularStallId = focusStallId || passes[0]?.stallId || stalls[0]?.id;
     const regularStall = stalls.find((s) => s.id === regularStallId);
@@ -102,13 +139,13 @@ export default function BuyerApp({
       }))
       .sort((a, b) => a.distance - b.distance);
 
-    const best =
-      candidates.find((s) => s.verifiedClean) || candidates[0] || null;
+    const best = candidates.find((s) => s.verifiedClean) || candidates[0] || null;
     if (!best) return null;
     return { closedStall: regularStall, recommended: best };
   }, [stalls, passes, focusStallId]);
 
-  const activeOrder = orders[0];
+  const activeOrder =
+    orders.find((o) => o.status !== 'PICKED_UP' && o.status !== 'CANCELLED') || null;
   const activeOrderStall = activeOrder
     ? stalls.find((s) => s.id === activeOrder.stallId)
     : null;
@@ -145,14 +182,17 @@ export default function BuyerApp({
       });
     }
 
-    const created = onPlaceOrder(stall.id, item, routine, selectedMods, selectedSlot, finalPrice);
+    const created = onPlaceOrder(
+      stall.id,
+      item,
+      routine,
+      selectedMods,
+      selectedSlot,
+      finalPrice
+    );
     setCustomizing(null);
     if (created) {
-      setUpiOrder({
-        order: created,
-        stall,
-        amount: finalPrice,
-      });
+      setUpiOrder({ order: created, stall, amount: finalPrice });
     }
   };
 
@@ -160,12 +200,26 @@ export default function BuyerApp({
     if (!usual) return;
     const stall = stalls.find((s) => s.id === usual.stallId);
     const item = stall?.items.find((i) => i.id === usual.itemId);
-    if (!stall || !item || !stall.isOpen || stall.rainMode === 'PAUSED_RAIN' || stall.emergencyClosed || item.stock <= 0) {
+    if (
+      !stall ||
+      !item ||
+      !stall.isOpen ||
+      stall.rainMode === 'PAUSED_RAIN' ||
+      stall.emergencyClosed ||
+      item.stock <= 0
+    ) {
       return;
     }
     const finalPrice = stall.clearOutActive ? Math.round(item.price * 0.75) : item.price;
     const slot = getNextOpenSlot(stall) || usual.slot || '08:30 AM';
-    const created = onPlaceOrder(stall.id, item, routine, usual.customizations || [], slot, finalPrice);
+    const created = onPlaceOrder(
+      stall.id,
+      item,
+      routine,
+      usual.customizations || [],
+      slot,
+      finalPrice
+    );
     if (created) {
       setUpiOrder({ order: created, stall, amount: finalPrice });
     }
@@ -197,38 +251,41 @@ export default function BuyerApp({
   );
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       {/* Rain Alert Banner */}
       {weather?.isRaining && (
-        <div className="flex items-start gap-2.5 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
-          <CloudRain className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
+        <div className="flex items-start gap-2.5 rounded-2xl border border-pd-warning/40 bg-amber-50 p-3.5 text-amber-950">
+          <CloudRain className="mt-0.5 h-5 w-5 shrink-0 text-pd-warning" />
           <div className="min-w-0">
-            <p className="text-xs font-bold sm:text-sm">{t('rainAlertTitle')}</p>
-            <p className="text-xs leading-snug">{t('rainAlertBody')}</p>
+            <p className="text-xs font-bold">{t('rainAlertTitle')}</p>
+            <p className="text-xs leading-snug opacity-90">{t('rainAlertBody')}</p>
           </div>
         </div>
       )}
 
       {/* Smart Swap Banner */}
       {smartSwapInfo && (
-        <div className="rounded-xl border border-orange-300 bg-orange-50 p-3.5 text-orange-950 shadow-sm">
-          <div className="flex items-start justify-between gap-2">
+        <div className="rounded-2xl border border-pd-primary/30 bg-pd-surface-container p-4 text-pd-ink shadow-sm">
+          <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
-              <p className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wide text-orange-700">
+              <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-pd-primary">
                 <AlertTriangle className="h-4 w-4 shrink-0" /> {t('smartSwapTitle')}
               </p>
-              <p className="mt-1 text-xs text-orange-900">
-                <strong>{smartSwapInfo.closedStall.name}</strong> is currently closed/paused.
-                Your Routine Pass stays protected (+1 day rollover).
+              <p className="mt-1 text-xs text-pd-ink-muted">
+                <strong className="text-pd-ink">{smartSwapInfo.closedStall.name}</strong> is
+                closed/paused. Routine Pass protected (+1 day rollover).
               </p>
-              <p className="mt-1 text-xs font-semibold text-slate-900">
+              <p className="mt-1 text-xs font-semibold text-pd-ink">
                 Nearest open: {smartSwapInfo.recommended.name} (
-                {formatDistance(smartSwapInfo.recommended.distance)})
+                <span className="font-mono tabular-nums text-pd-secondary">
+                  {formatDistance(smartSwapInfo.recommended.distance)}
+                </span>
+                )
               </p>
             </div>
             <Link
               to={`/stall/${smartSwapInfo.recommended.id}`}
-              className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-orange-600 px-3 py-2 text-xs font-bold text-white hover:bg-orange-700"
+              className="inline-flex shrink-0 items-center gap-1 rounded-full bg-pd-primary px-3.5 py-2 text-xs font-semibold text-pd-on-primary hover:bg-pd-primary-container"
             >
               {t('switchToStall')} <ArrowRight className="h-3.5 w-3.5" />
             </Link>
@@ -236,34 +293,67 @@ export default function BuyerApp({
         </div>
       )}
 
+      {/* Routine Segmented Toggle (Matches Stitch header) */}
+      {!focusStallId && (
+        <div
+          className="grid grid-cols-2 rounded-full border border-pd-outline-variant bg-pd-surface-container p-1"
+          role="tablist"
+          aria-label="Routine Mode"
+        >
+          {['Office · Mon–Fri', 'Morning Gym · Mon–Sat'].map((mode) => (
+            <button
+              key={mode}
+              type="button"
+              role="tab"
+              aria-selected={routine === mode}
+              onClick={() => setRoutine(mode)}
+              className={`rounded-full px-3 py-2 text-xs font-semibold transition ${
+                routine === mode
+                  ? 'bg-pd-surface-lowest text-pd-ink shadow-sm'
+                  : 'text-pd-ink-muted hover:text-pd-ink'
+              }`}
+            >
+              {mode}
+            </button>
+          ))}
+        </div>
+      )}
+
       {/* Active Order Handoff Card */}
       {activeOrder && (
         <div
-          className={`rounded-xl border p-4 shadow-sm ${
+          id="section-pickup"
+          className={`scroll-mt-24 rounded-2xl border p-4 shadow-sm ${
             activeOrderStall?.emergencyClosed
-              ? 'border-rose-300 bg-rose-50'
-              : 'border-emerald-200 bg-emerald-50'
+              ? 'border-pd-error bg-pd-error-container text-pd-on-error-container'
+              : 'border-pd-primary/25 bg-pd-primary text-pd-on-primary'
           }`}
         >
           {activeOrderStall?.emergencyClosed && (
-            <p className="mb-2 flex items-center gap-1.5 rounded-lg bg-rose-600 px-2.5 py-1 text-xs font-bold text-white">
+            <p className="mb-2 flex items-center gap-1.5 rounded-full bg-pd-error px-3 py-1 text-xs font-bold text-white">
               <AlertTriangle className="h-4 w-4 shrink-0" />
-              Stall Emergency Closed — Please do not travel; contact vendor.
+              Stall Emergency Closed — Please do not travel.
             </p>
           )}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0">
-              <span className="text-[11px] font-bold uppercase tracking-wide text-emerald-700">
+              <span
+                className={`text-[11px] font-semibold uppercase tracking-wide ${
+                  activeOrderStall?.emergencyClosed
+                    ? 'text-pd-on-error-container'
+                    : 'text-pd-on-primary-container'
+                }`}
+              >
                 {t('expressPickupCode')}
               </span>
-              <p className="text-2xl font-black tracking-widest text-emerald-950">
+              <p className="font-mono text-3xl font-bold tracking-widest tabular-nums">
                 #{activeOrder.code}
               </p>
-              <p className="text-xs font-medium text-emerald-900 sm:text-sm">
-                {activeOrder.qty}x {activeOrder.itemName} • Slot {activeOrder.slot}
+              <p className="text-xs font-medium opacity-95">
+                {activeOrder.qty}x {activeOrder.itemName} · Slot {activeOrder.slot}
               </p>
               {activeOrder.customizations?.length > 0 && (
-                <p className="mt-0.5 text-[11px] font-semibold text-emerald-700">
+                <p className="mt-0.5 text-[11px] opacity-85">
                   {activeOrder.customizations.join(', ')}
                 </p>
               )}
@@ -273,113 +363,206 @@ export default function BuyerApp({
               <button
                 onClick={() => onTwoMinsAway(activeOrder.id)}
                 disabled={activeOrder.twoMinsAway || activeOrderStall?.emergencyClosed}
-                className={`flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold shadow-sm transition ${
+                className={`flex items-center justify-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold shadow-sm transition ${
                   activeOrder.twoMinsAway
-                    ? 'bg-emerald-200 text-emerald-900'
-                    : 'bg-emerald-600 text-white hover:bg-emerald-700 disabled:bg-slate-300'
+                    ? 'bg-pd-secondary-container text-pd-on-secondary-container'
+                    : 'bg-pd-surface-lowest text-pd-ink hover:bg-pd-surface-low disabled:opacity-50'
                 }`}
               >
-                <Zap className="h-4 w-4" />
+                <Zap className="h-3.5 w-3.5" />
                 {activeOrder.twoMinsAway ? t('vendorPinged') : t('twoMinsAway')}
               </button>
               {activeOrderStall && (
-                <button
-                  onClick={() =>
-                    setUpiOrder({
-                      order: activeOrder,
-                      stall: activeOrderStall,
-                      amount:
-                        activeOrder.unitPrice * (activeOrder.qty || 1) ||
-                        activeOrderStall.items[0]?.price ||
-                        50,
-                    })
-                  }
-                  className="flex items-center justify-center gap-1.5 rounded-lg border border-emerald-300 bg-white px-3 py-1.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100"
-                >
-                  <Smartphone className="h-3.5 w-3.5" /> {t('payUpiPickup')}
-                </button>
+                <div className="flex gap-1.5">
+                  <button
+                    onClick={() =>
+                      setUpiOrder({
+                        order: activeOrder,
+                        stall: activeOrderStall,
+                        amount:
+                          activeOrder.unitPrice * (activeOrder.qty || 1) ||
+                          activeOrderStall.items[0]?.price ||
+                          50,
+                      })
+                    }
+                    className="flex flex-1 items-center justify-center gap-1 rounded-full border border-white/40 bg-white/15 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/25"
+                  >
+                    <Smartphone className="h-3.5 w-3.5" /> {t('payUpiPickup')}
+                  </button>
+                  <a
+                    href={buildWhatsAppLink(activeOrderStall, activeOrder)}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="flex items-center justify-center gap-1 rounded-full border border-white/40 bg-white/15 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/25"
+                    title="Direct WhatsApp ping (low-4G fallback)"
+                  >
+                    <MessageCircle className="h-3.5 w-3.5" /> WA
+                  </a>
+                </div>
               )}
             </div>
           </div>
-          <p className="mt-2 text-[11px] text-emerald-800">
-            ₹0 platform fee: Pay directly via vendor UPI QR/ID at pickup.
+          <p className="mt-2.5 text-[11px] opacity-85">
+            ₹0 platform fee · Pay directly via vendor UPI QR/ID at pickup.
           </p>
         </div>
       )}
 
-      {/* Routine Selector (Only on Home Feed) */}
-      {!focusStallId && (
-        <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm">
-          <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
-            {t('routineMode')}
-          </p>
-          <div className="mt-2 flex flex-wrap gap-1.5">
-            {[
-              '5-Day Office (Mon-Fri)',
-              '6-Day Morning Gym (Mon-Sat)',
-              '6-Day Evening Gym (Mon-Sat)',
-              'Both Office + Gym',
-            ].map((mode) => (
-              <button
-                key={mode}
-                onClick={() => setRoutine(mode)}
-                className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${
-                  routine === mode
-                    ? 'bg-emerald-600 text-white'
-                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                }`}
-              >
-                {mode}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* My Usual 1-Tap Quick Reorder */}
+      {/* My Usual · 2-Sec Reorder Card (Signature Stitch Component) */}
       {!focusStallId && usual && (
-        <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-white p-3.5 shadow-sm">
-          <div className="min-w-0">
-            <p className="flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-emerald-700">
-              <Heart className="h-3.5 w-3.5 fill-emerald-600 text-emerald-600" /> {t('myUsual')}
-            </p>
-            <p className="truncate text-sm font-bold text-slate-900">{usual.itemName}</p>
-            <p className="truncate text-[11px] text-slate-500">
-              {usual.stallName}
-              {usual.customizations?.length > 0
-                ? ` • ${usual.customizations.join(', ')}`
-                : ''}
-            </p>
+        <article className="w-full rounded-2xl border border-pd-outline-variant bg-pd-surface-low p-4 shadow-sm">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1">
+                <Star className="h-3.5 w-3.5 fill-pd-primary text-pd-primary" />
+                <span className="text-[11px] font-bold uppercase tracking-wide text-pd-primary">
+                  {t('myUsual')} · 2-Sec Reorder
+                </span>
+              </div>
+              <h2 className="mt-1 font-headline text-lg font-bold text-pd-ink">
+                {usual.itemName}
+              </h2>
+              <p className="truncate text-xs text-pd-ink-muted">
+                {usual.stallName}
+                {usual.customizations?.length > 0
+                  ? ` · ${usual.customizations.join(', ')}`
+                  : ''}
+              </p>
+            </div>
+            <button
+              disabled={!canReorderUsual}
+              onClick={handleReorderUsual}
+              className="inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1 rounded-full bg-pd-primary px-4 py-2 text-xs font-semibold text-pd-on-primary transition hover:bg-pd-primary-container disabled:bg-pd-outline-variant"
+            >
+              <Zap className="h-3.5 w-3.5 fill-current" />
+              {canReorderUsual
+                ? `Grab ₹${
+                    usualStall.clearOutActive
+                      ? Math.round(usualItem.price * 0.75)
+                      : usualItem.price
+                  }`
+                : t('soldOut')}
+            </button>
           </div>
-          <button
-            disabled={!canReorderUsual}
-            onClick={handleReorderUsual}
-            className="shrink-0 rounded-lg bg-slate-900 px-3 py-2 text-xs font-bold text-white hover:bg-slate-800 disabled:bg-slate-300"
-          >
-            {canReorderUsual ? t('reorderUsual') : t('soldOut')}
-          </button>
+          <div className="mt-3 flex items-center gap-1.5 border-t border-pd-outline-variant/60 pt-2 text-xs font-semibold text-pd-secondary">
+            <span className="h-2 w-2 rounded-full bg-pd-secondary" />
+            <span className="tabular-nums">
+              {usualItem?.stock ?? 0} trays left · Express Pickup
+            </span>
+          </div>
+        </article>
+      )}
+
+      {/* Goal & Budget Filter Chips (Stitch Horizontal Scroll Rail) */}
+      {!focusStallId && (
+        <div className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-0.5">
+          {[
+            { id: 'ALL', label: 'All Stalls' },
+            { id: 'budget', label: 'Budget ₹50–₹80' },
+            { id: 'popup', label: 'Oats & Fruit Bowls' },
+          ].map((f) => (
+            <button
+              key={f.id}
+              onClick={() => setFilter(f.id)}
+              className={`shrink-0 whitespace-nowrap rounded-full px-3.5 py-2 text-xs font-semibold transition ${
+                filter === f.id
+                  ? 'bg-pd-ink text-pd-surface'
+                  : 'border border-pd-outline-variant bg-pd-surface-lowest text-pd-ink hover:bg-pd-surface-low'
+              }`}
+            >
+              {f.label}
+            </button>
+          ))}
         </div>
       )}
 
-      {/* Weekly Routine Passes (5-Day Office & 6-Day Gym) */}
+      {/* Weekly Streak, Fee Savings & Daily Protein Goal Meter */}
       {!focusStallId && (
-        <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm">
-          <div className="flex items-center justify-between">
-            <h2 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
-              <Ticket className="h-4 w-4 text-emerald-600" /> {t('routinePasses')}
+        <section className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          <div className="flex items-center justify-between gap-2 rounded-2xl border border-pd-outline-variant bg-pd-surface-low p-3.5">
+            <div>
+              <p className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-pd-primary">
+                <Flame className="h-3.5 w-3.5 fill-pd-primary" /> Routine Streak &amp; Savings
+              </p>
+              <p className="mt-1 font-headline text-base font-bold text-pd-ink">
+                {streakDays}-Day Streak
+              </p>
+              <p className="text-[11px] text-pd-ink-muted">
+                {totalOrdersCount} pickups · ₹0 delivery fees
+              </p>
+            </div>
+            <div className="rounded-2xl bg-pd-secondary-container/55 px-3 py-2 text-right">
+              <p className="font-mono text-base font-bold leading-none text-pd-on-secondary-container tabular-nums">
+                ₹{estSavingsInr}
+              </p>
+              <p className="mt-0.5 text-[10px] font-semibold text-pd-on-secondary-container">
+                saved
+              </p>
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-pd-outline-variant bg-pd-surface-lowest p-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <p className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-pd-secondary">
+                <Dumbbell className="h-3.5 w-3.5" /> Daily Protein Goal
+              </p>
+              <div className="flex gap-1">
+                {[60, 100, 140].map((g) => (
+                  <button
+                    key={g}
+                    type="button"
+                    onClick={() => handleSetProteinGoal(g)}
+                    className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-bold ${
+                      proteinGoal === g
+                        ? 'bg-pd-secondary text-white'
+                        : 'bg-pd-surface-low text-pd-ink-muted'
+                    }`}
+                  >
+                    {g}g
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="mt-2 flex items-baseline justify-between">
+              <span className="font-mono text-sm font-bold text-pd-ink tabular-nums">
+                {loggedProteinGrams}g / {proteinGoal}g
+              </span>
+              <span className="font-mono text-xs font-bold text-pd-secondary tabular-nums">
+                {proteinPct}%
+              </span>
+            </div>
+            <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-pd-surface-container">
+              <div
+                className="h-full rounded-full bg-pd-secondary transition-all duration-300"
+                style={{ width: `${proteinPct}%` }}
+              />
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* Weekly Routine Passes */}
+      {!focusStallId && (
+        <section
+          id="section-passes"
+          className="scroll-mt-24 rounded-2xl border border-pd-outline-variant bg-pd-surface-lowest p-4 shadow-sm"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="flex items-center gap-1.5 font-headline text-base font-bold text-pd-ink">
+              <Ticket className="h-4 w-4 text-pd-primary" /> {t('routinePasses')}
             </h2>
-            <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-bold text-blue-700">
-              Auto +1 Rain Rollover
+            <span className="rounded-full bg-pd-secondary-container px-2.5 py-0.5 text-[10px] font-bold text-pd-on-secondary-container">
+              +1 Rain Rollover
             </span>
           </div>
 
-          <div className="mt-2.5 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
             {[
               {
                 planType: 'OFFICE_5DAY',
                 title: t('officePassTitle'),
                 days: 5,
-                desc: 'Mon–Fri Express Pickup • Direct UPI',
+                desc: 'Mon–Fri Express Pickup · Direct UPI',
                 defaultStallId: stalls[0]?.id,
               },
               {
@@ -400,23 +583,23 @@ export default function BuyerApp({
               return (
                 <div
                   key={plan.planType}
-                  className={`rounded-xl border p-3 ${
+                  className={`rounded-2xl border p-3.5 ${
                     existing
-                      ? 'border-emerald-300 bg-emerald-50/70'
-                      : 'border-slate-200 bg-slate-50'
+                      ? 'border-pd-secondary/40 bg-pd-surface-low'
+                      : 'border-pd-outline-variant bg-pd-surface'
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div>
-                      <p className="text-sm font-extrabold text-slate-900">{plan.title}</p>
-                      <p className="text-[11px] text-slate-500">{plan.desc}</p>
+                      <p className="text-sm font-bold text-pd-ink">{plan.title}</p>
+                      <p className="text-[11px] text-pd-ink-muted">{plan.desc}</p>
                     </div>
                     {existing && (
                       <div className="text-right">
-                        <p className="text-lg font-black leading-none text-emerald-700">
+                        <p className="font-mono text-xl font-bold leading-none text-pd-secondary tabular-nums">
                           {existing.remainingDays}
                         </p>
-                        <p className="text-[10px] font-semibold text-emerald-700">
+                        <p className="text-[10px] font-semibold text-pd-secondary">
                           {t('daysLeft')}
                         </p>
                       </div>
@@ -424,12 +607,12 @@ export default function BuyerApp({
                   </div>
 
                   {existing ? (
-                    <div className="mt-2 flex flex-wrap items-center justify-between gap-1 text-[11px]">
-                      <span className="font-medium text-slate-700">
-                        {linkedStall?.name || existing.stallName} • {existing.slot}
+                    <div className="mt-2.5 flex flex-wrap items-center justify-between gap-1 text-[11px]">
+                      <span className="font-medium text-pd-ink-muted">
+                        {linkedStall?.name || existing.stallName} · {existing.slot}
                       </span>
                       {existing.rolloverDaysAdded > 0 && (
-                        <span className="rounded-full bg-amber-100 px-2 py-0.5 font-bold text-amber-800">
+                        <span className="rounded-full bg-amber-100 px-2 py-0.5 font-bold text-amber-900">
                           +{existing.rolloverDaysAdded} rain rollover
                         </span>
                       )}
@@ -446,7 +629,7 @@ export default function BuyerApp({
                           totalDays: plan.days,
                         })
                       }
-                      className="mt-2.5 w-full rounded-lg bg-emerald-600 py-1.5 text-xs font-bold text-white hover:bg-emerald-700"
+                      className="mt-3 w-full rounded-full bg-pd-primary py-2 text-xs font-semibold text-pd-on-primary hover:bg-pd-primary-container"
                     >
                       {t('activatePass')} ({plan.days} Days)
                     </button>
@@ -455,35 +638,19 @@ export default function BuyerApp({
               );
             })}
           </div>
-        </div>
+        </section>
       )}
 
-      {/* Free OpenStreetMap Discovery */}
-      <div>
+      {/* Free OpenStreetMap 500m Zone Map */}
+      <section id="section-stalls" className="scroll-mt-24">
         {!focusStallId && (
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-bold text-slate-800">
-              {t('healthyStallsNear')} (OSM)
+          <div className="mb-2 flex items-baseline justify-between gap-2">
+            <h2 className="font-headline text-base font-bold text-pd-ink">
+              {zone?.name || t('healthyStallsNear')}
             </h2>
-            <div className="flex gap-1.5">
-              {[
-                { id: 'ALL', label: t('all') },
-                { id: 'budget', label: t('budget') },
-                { id: 'popup', label: t('popup') },
-              ].map((f) => (
-                <button
-                  key={f.id}
-                  onClick={() => setFilter(f.id)}
-                  className={`rounded-md px-2.5 py-1 text-xs font-semibold ${
-                    filter === f.id
-                      ? 'bg-slate-900 text-white'
-                      : 'border border-slate-200 bg-white text-slate-600'
-                  }`}
-                >
-                  {f.label}
-                </button>
-              ))}
-            </div>
+            <span className="font-mono text-xs font-semibold text-pd-secondary tabular-nums">
+              {zone?.radiusMeters || 500}m zone
+            </span>
           </div>
         )}
         <StallMap
@@ -493,9 +660,9 @@ export default function BuyerApp({
           gymPin={gymPin}
           onSelectStall={setSelectedStallId}
         />
-      </div>
+      </section>
 
-      {/* Stall List */}
+      {/* Stall Cards */}
       <div className="space-y-4">
         {visibleStalls.map((stall) => {
           const isPaused =
@@ -504,45 +671,46 @@ export default function BuyerApp({
           const dist = officePin
             ? distanceMeters(officePin.lat, officePin.lng, stall.lat, stall.lng)
             : null;
+          const walkMins = dist !== null ? Math.max(1, Math.round(dist / 80)) : null;
 
           return (
-            <div
+            <article
               key={stall.id}
-              className={`rounded-xl border bg-white p-4 shadow-sm transition ${
+              className={`rounded-2xl border bg-pd-surface-lowest p-4 shadow-sm transition ${
                 selectedStallId === stall.id
-                  ? 'border-emerald-500 ring-2 ring-emerald-100'
-                  : 'border-slate-200'
+                  ? 'border-pd-primary ring-2 ring-pd-primary/20'
+                  : 'border-pd-outline-variant'
               }`}
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <h3 className="text-base font-extrabold text-slate-900">
+                    <h3 className="font-headline text-lg font-bold text-pd-ink">
                       {stall.name}
                     </h3>
                     {stall.verifiedClean && (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
-                        <ShieldCheck className="h-3 w-3" /> {t('verifiedClean')}
+                      <span className="inline-flex items-center gap-1 rounded-full bg-pd-secondary-container px-2.5 py-0.5 text-[11px] font-semibold text-pd-on-secondary-container">
+                        <ShieldCheck className="h-3.5 w-3.5" /> {t('verifiedClean')}
                       </span>
                     )}
                   </div>
-                  <p className="mt-1 flex items-center gap-1 text-xs text-slate-500">
-                    <MapPin className="h-3.5 w-3.5 shrink-0" />
+                  <p className="mt-1 flex flex-wrap items-center gap-1 text-xs text-pd-ink-muted">
+                    <MapPin className="h-3.5 w-3.5 shrink-0 text-pd-primary" />
                     <span className="truncate">{stall.landmark}</span>
                     {dist !== null && (
-                      <span className="shrink-0 font-semibold text-emerald-700">
-                        • {formatDistance(dist)}
+                      <span className="font-mono font-semibold text-pd-secondary tabular-nums">
+                        · {formatDistance(dist)} · {walkMins} min walk
                       </span>
                     )}
                   </p>
-                  <p className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                  <p className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-pd-ink-muted">
                     <span className="inline-flex items-center gap-1">
                       <Clock className="h-3.5 w-3.5" /> {t('closesAt')} {stall.closingTime}
                     </span>
                     {!focusStallId && (
                       <Link
                         to={`/stall/${stall.id}`}
-                        className="inline-flex items-center gap-0.5 font-semibold text-emerald-700 hover:underline"
+                        className="inline-flex items-center gap-0.5 font-semibold text-pd-primary hover:underline"
                       >
                         QR Page <ExternalLink className="h-3 w-3" />
                       </Link>
@@ -554,44 +722,44 @@ export default function BuyerApp({
                   href={`https://www.google.com/maps/dir/?api=1&destination=${stall.lat},${stall.lng}`}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-full border border-pd-outline-variant bg-pd-surface-low px-3 py-1.5 text-xs font-semibold text-pd-ink hover:bg-pd-surface-container"
                 >
-                  <Navigation className="h-3.5 w-3.5" /> {t('directions')}
+                  <Navigation className="h-3.5 w-3.5 text-pd-primary" /> {t('directions')}
                 </a>
               </div>
 
               {stall.emergencyClosed && (
-                <div className="mt-3 flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-2 text-xs font-bold text-white">
+                <div className="mt-3 flex items-center gap-1.5 rounded-xl bg-pd-error px-3 py-2 text-xs font-bold text-white">
                   <AlertTriangle className="h-4 w-4 shrink-0" />
                   Emergency Close Active — Ordering frozen for this stall.
                 </div>
               )}
 
               {stall.clearOutActive && !isPaused && (
-                <div className="mt-3 flex items-center gap-1.5 rounded-lg bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-700">
+                <div className="mt-3 flex items-center gap-1.5 rounded-xl bg-pd-surface-container px-3 py-1.5 text-xs font-bold text-pd-primary">
                   <Sparkles className="h-4 w-4 shrink-0" /> {t('clearOutBanner')}
                 </div>
               )}
 
               {stall.rainMode === 'SHELTER_DROP' && stall.isOpen && !stall.emergencyClosed && (
-                <div className="mt-3 rounded-lg bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-800">
+                <div className="mt-3 rounded-xl bg-pd-tertiary/10 px-3 py-1.5 text-xs font-semibold text-pd-tertiary">
                   {t('rainModeBanner')}
                 </div>
               )}
 
               {/* Slot Capacity Bar */}
               {!isPaused && (
-                <div className="mt-3 flex gap-1.5 overflow-x-auto pb-1">
+                <div className="no-scrollbar mt-3 flex gap-1.5 overflow-x-auto pb-1">
                   {PICKUP_SLOTS.map((slot) => {
                     const booked = getSlotBookedCount(stall.id, slot);
                     const full = booked >= cap;
                     return (
                       <span
                         key={slot}
-                        className={`shrink-0 rounded-md px-2 py-0.5 text-[10px] font-bold ${
+                        className={`shrink-0 rounded-full px-2.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums ${
                           full
-                            ? 'bg-rose-100 text-rose-700 line-through'
-                            : 'bg-slate-100 text-slate-600'
+                            ? 'bg-pd-error-container text-pd-on-error-container line-through'
+                            : 'bg-pd-surface-low text-pd-ink-muted'
                         }`}
                       >
                         {slot} ({booked}/{cap})
@@ -602,11 +770,11 @@ export default function BuyerApp({
               )}
 
               {isPaused ? (
-                <div className="mt-3 rounded-lg bg-slate-100 p-3 text-xs font-medium text-slate-600">
+                <div className="mt-3 rounded-xl bg-pd-surface-low p-3 text-xs font-medium text-pd-ink-muted">
                   {t('stallPausedMsg')}
                 </div>
               ) : (
-                <div className="mt-2 divide-y divide-slate-100">
+                <div className="mt-2 divide-y divide-pd-outline-variant/50">
                   {stall.items.map((item) => {
                     const finalPrice = stall.clearOutActive
                       ? Math.round(item.price * 0.75)
@@ -614,28 +782,40 @@ export default function BuyerApp({
                     return (
                       <div
                         key={item.id}
-                        className="flex items-center justify-between gap-2 py-2.5"
+                        className="flex items-center justify-between gap-2 py-3"
                       >
                         <div className="min-w-0">
-                          <p className="text-sm font-bold text-slate-800">{item.name}</p>
-                          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500">
-                            <span className="font-extrabold text-slate-900">
+                          <p className="text-sm font-semibold text-pd-ink">{item.name}</p>
+                          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-pd-ink-muted">
+                            <span className="font-mono font-bold text-pd-ink tabular-nums">
                               ₹{finalPrice}
                             </span>
                             {stall.clearOutActive && (
-                              <span className="text-slate-400 line-through">
+                              <span className="font-mono text-pd-outline line-through tabular-nums">
                                 ₹{item.price}
                               </span>
                             )}
-                            <span>• {item.tag}</span>
+                            <span>· {item.tag}</span>
+                            {item.proteinGrams && (
+                              <span className="font-mono font-semibold text-pd-ink tabular-nums">
+                                · {item.proteinGrams}g protein
+                              </span>
+                            )}
                             <span
-                              className={
-                                item.stock <= 5
-                                  ? 'font-bold text-rose-600'
-                                  : 'font-semibold text-emerald-700'
-                              }
+                              className={`font-semibold tabular-nums ${
+                                item.stock === 0
+                                  ? 'text-pd-error'
+                                  : item.stock <= 5
+                                  ? 'text-pd-primary'
+                                  : 'text-pd-secondary'
+                              }`}
                             >
-                              • {item.stock > 0 ? `${item.stock} ${t('left')}` : t('soldOut')}
+                              ·{' '}
+                              {item.stock > 0
+                                ? `${item.stock} trays ${t('left')}${
+                                    item.stock <= 5 ? ' · Hurry' : ''
+                                  }`
+                                : t('soldOut')}
                             </span>
                           </div>
                         </div>
@@ -643,35 +823,35 @@ export default function BuyerApp({
                         <button
                           disabled={item.stock <= 0}
                           onClick={() => openCustomizer(stall, item)}
-                          className="shrink-0 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:bg-slate-300"
+                          className="min-h-[38px] shrink-0 rounded-full bg-pd-primary px-4 py-1.5 font-mono text-xs font-semibold text-pd-on-primary transition hover:bg-pd-primary-container disabled:bg-pd-surface-high disabled:text-pd-outline"
                         >
-                          {item.stock > 0 ? t('preOrder') : t('soldOut')}
+                          {item.stock > 0 ? `Order ₹${finalPrice}` : t('soldOut')}
                         </button>
                       </div>
                     );
                   })}
                 </div>
               )}
-            </div>
+            </article>
           );
         })}
       </div>
 
       {/* 1-Tap Bowl Customizer Modal */}
       {customizing && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-2 sm:items-center sm:p-4">
-          <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-pd-ink/50 p-2 sm:items-center sm:p-4">
+          <div className="w-full max-w-md rounded-3xl border border-pd-outline-variant bg-pd-surface-lowest p-5 shadow-2xl">
             <div className="flex items-start justify-between gap-2">
               <div>
-                <p className="text-[11px] font-bold uppercase tracking-wide text-emerald-700">
+                <p className="text-[11px] font-bold uppercase tracking-wide text-pd-primary">
                   1-Tap Bowl Customizer
                 </p>
-                <h3 className="text-lg font-extrabold text-slate-900">
+                <h3 className="font-headline text-lg font-bold text-pd-ink">
                   {customizing.item.name}
                 </h3>
-                <p className="text-xs text-slate-500">
-                  {customizing.stall.name} •{' '}
-                  <strong>
+                <p className="text-xs text-pd-ink-muted">
+                  {customizing.stall.name} ·{' '}
+                  <strong className="font-mono tabular-nums text-pd-ink">
                     ₹
                     {customizing.stall.clearOutActive
                       ? Math.round(customizing.item.price * 0.75)
@@ -681,14 +861,14 @@ export default function BuyerApp({
               </div>
               <button
                 onClick={() => setCustomizing(null)}
-                className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"
+                className="rounded-full p-1.5 text-pd-ink-muted hover:bg-pd-surface-low"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
 
             <div className="mt-4">
-              <p className="text-xs font-bold text-slate-700">Quick Customizations</p>
+              <p className="text-xs font-bold text-pd-ink">Quick Customizations</p>
               <div className="mt-2 flex flex-wrap gap-2">
                 {CUSTOMIZATION_OPTIONS.map((opt) => {
                   const active = selectedMods.includes(opt);
@@ -697,10 +877,10 @@ export default function BuyerApp({
                       key={opt}
                       type="button"
                       onClick={() => toggleMod(opt)}
-                      className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+                      className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
                         active
-                          ? 'bg-emerald-600 text-white'
-                          : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                          ? 'bg-pd-primary text-pd-on-primary'
+                          : 'border border-pd-outline-variant bg-pd-surface-low text-pd-ink hover:bg-pd-surface-container'
                       }`}
                     >
                       {active ? `✓ ${opt}` : opt}
@@ -711,9 +891,7 @@ export default function BuyerApp({
             </div>
 
             <div className="mt-4">
-              <p className="text-xs font-bold text-slate-700">
-                Choose 15-Min Pickup Slot
-              </p>
+              <p className="text-xs font-bold text-pd-ink">Choose 15-Min Pickup Slot</p>
               <div className="mt-2 grid grid-cols-3 gap-2">
                 {PICKUP_SLOTS.map((slot) => {
                   const booked = getSlotBookedCount(customizing.stall.id, slot);
@@ -725,16 +903,16 @@ export default function BuyerApp({
                       type="button"
                       disabled={full}
                       onClick={() => setSelectedSlot(slot)}
-                      className={`rounded-lg border px-2 py-2 text-xs font-bold transition ${
+                      className={`rounded-2xl border px-2 py-2 font-mono text-xs font-semibold tabular-nums transition ${
                         full
-                          ? 'border-rose-200 bg-rose-50 text-rose-400 line-through'
+                          ? 'border-pd-error/30 bg-pd-error-container text-pd-on-error-container line-through'
                           : selectedSlot === slot
-                          ? 'border-emerald-600 bg-emerald-600 text-white'
-                          : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                          ? 'border-pd-primary bg-pd-primary text-pd-on-primary'
+                          : 'border-pd-outline-variant bg-pd-surface-low text-pd-ink hover:bg-pd-surface-container'
                       }`}
                     >
                       {slot}
-                      <span className="block text-[10px] font-medium opacity-80">
+                      <span className="block font-body text-[10px] font-medium opacity-85">
                         {full ? 'FULL' : `${cap - booked} left`}
                       </span>
                     </button>
@@ -743,22 +921,25 @@ export default function BuyerApp({
               </div>
             </div>
 
-            <label className="mt-4 flex cursor-pointer items-center gap-2 rounded-lg bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700">
+            <label className="mt-4 flex cursor-pointer items-center gap-2 rounded-2xl bg-pd-surface-low px-3.5 py-2.5 text-xs font-semibold text-pd-ink">
               <input
                 type="checkbox"
                 checked={saveAsUsualChecked}
                 onChange={(e) => setSaveAsUsualChecked(e.target.checked)}
-                className="h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                className="h-4 w-4 rounded accent-pd-primary"
               />
-              {t('saveMyUsual')} (for 1-tap reorder)
+              {t('saveMyUsual')} (for 2-sec reorder)
             </label>
 
             <button
               onClick={confirmCustomOrder}
-              disabled={getSlotBookedCount(customizing.stall.id, selectedSlot) >= (customizing.stall.slotCapacity || 15)}
-              className="mt-4 w-full rounded-xl bg-emerald-600 py-3 text-sm font-extrabold text-white shadow-sm hover:bg-emerald-700 disabled:bg-slate-300"
+              disabled={
+                getSlotBookedCount(customizing.stall.id, selectedSlot) >=
+                (customizing.stall.slotCapacity || 15)
+              }
+              className="mt-4 w-full rounded-full bg-pd-primary py-3 font-mono text-sm font-bold text-pd-on-primary shadow-sm transition hover:bg-pd-primary-container disabled:opacity-40"
             >
-              Confirm Express Pickup • ₹
+              Confirm Pickup · ₹
               {customizing.stall.clearOutActive
                 ? Math.round(customizing.item.price * 0.75)
                 : customizing.item.price}
@@ -767,50 +948,51 @@ export default function BuyerApp({
         </div>
       )}
 
-      {/* Direct UPI Pay Modal / Sheet */}
+      {/* Direct UPI Pay Modal */}
       {upiOrder && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/60 p-2 sm:items-center sm:p-4">
-          <div className="w-full max-w-sm rounded-2xl bg-white p-5 text-center shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-pd-ink/60 p-2 sm:items-center sm:p-4">
+          <div className="w-full max-w-sm rounded-3xl border border-pd-outline-variant bg-pd-surface-lowest p-5 text-center shadow-2xl">
             <div className="flex items-center justify-between">
-              <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
+              <span className="rounded-full bg-pd-secondary-container px-3 py-0.5 text-[11px] font-bold text-pd-on-secondary-container">
                 Direct Vendor UPI (₹0 Fee)
               </span>
               <button
                 onClick={() => setUpiOrder(null)}
-                className="rounded-lg p-1 text-slate-500 hover:bg-slate-100"
+                className="rounded-full p-1 text-pd-ink-muted hover:bg-pd-surface-low"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
 
-            <p className="mt-3 text-xs font-bold uppercase tracking-wide text-slate-500">
+            <p className="mt-3 text-[11px] font-bold uppercase tracking-wide text-pd-ink-muted">
               {t('expressPickupCode')}
             </p>
-            <p className="text-4xl font-black tracking-widest text-emerald-700">
+            <p className="font-mono text-4xl font-bold tracking-widest text-pd-primary tabular-nums">
               #{upiOrder.order.code}
             </p>
-            <p className="mt-1 text-xs text-slate-600">
-              {upiOrder.order.itemName} • Slot {upiOrder.order.slot}
+            <p className="mt-1 text-xs text-pd-ink-muted">
+              {upiOrder.order.itemName} · Slot {upiOrder.order.slot}
             </p>
 
-            <div className="mx-auto my-4 inline-flex flex-col items-center rounded-xl border border-slate-200 bg-slate-50 p-3">
+            <div className="mx-auto my-4 inline-flex flex-col items-center rounded-2xl border-2 border-pd-outline-variant bg-pd-surface-low p-3.5">
               <QRCodeSVG
                 value={buildUpiLink(upiOrder.stall, upiOrder.amount, upiOrder.order.code)}
                 size={156}
                 level="M"
+                fgColor="#261814"
               />
-              <p className="mt-2 text-lg font-black text-slate-900">
+              <p className="mt-2 font-mono text-lg font-bold text-pd-ink tabular-nums">
                 ₹{upiOrder.amount}
               </p>
             </div>
 
-            <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
-              <span className="truncate font-mono font-semibold text-slate-700">
+            <div className="flex items-center justify-between gap-2 rounded-full border border-pd-outline-variant bg-pd-surface-low px-4 py-2 text-xs">
+              <span className="truncate font-mono font-semibold text-pd-ink">
                 {upiOrder.stall.upiId}
               </span>
               <button
                 onClick={() => copyUpi(upiOrder.stall.upiId)}
-                className="inline-flex shrink-0 items-center gap-1 font-bold text-emerald-700"
+                className="inline-flex shrink-0 items-center gap-1 font-bold text-pd-primary"
               >
                 {copiedUpi ? (
                   <>
@@ -826,12 +1008,42 @@ export default function BuyerApp({
 
             <a
               href={buildUpiLink(upiOrder.stall, upiOrder.amount, upiOrder.order.code)}
-              className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 py-3 text-sm font-extrabold text-white hover:bg-emerald-700"
+              className="mt-3 flex w-full items-center justify-center gap-2 rounded-full bg-pd-primary py-3 text-sm font-semibold text-pd-on-primary hover:bg-pd-primary-container"
             >
-              <Smartphone className="h-4 w-4" /> Open UPI App (GPay / PhonePe / Paytm)
+              <Smartphone className="h-4 w-4" /> Open UPI App (GPay / PhonePe)
             </a>
-            <p className="mt-2 text-[11px] text-slate-500">
-              Show pickup code #{upiOrder.order.code} at {upiOrder.stall.name}.
+            {onClaimOrderPaid && upiOrder.order.paymentStatus !== 'CLAIMED_PAID' && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClaimOrderPaid(upiOrder.order.id);
+                  setUpiOrder((prev) =>
+                    prev
+                      ? { ...prev, order: { ...prev.order, paymentStatus: 'CLAIMED_PAID' } }
+                      : null
+                  );
+                }}
+                className="mt-2 w-full rounded-full border border-pd-outline-variant bg-pd-surface-low py-2 text-xs font-bold text-pd-ink hover:bg-pd-surface-container"
+              >
+                I&apos;ve Paid via UPI (Notify Vendor)
+              </button>
+            )}
+            {upiOrder.order.paymentStatus === 'CLAIMED_PAID' && (
+              <p className="mt-2 rounded-full bg-amber-100 px-3 py-1.5 text-[11px] font-bold text-amber-900">
+                Marked paid — vendor will verify in their UPI app at pickup.
+              </p>
+            )}
+            <a
+              href={buildWhatsAppLink(upiOrder.stall, upiOrder.order)}
+              target="_blank"
+              rel="noreferrer"
+              className="mt-2 flex w-full items-center justify-center gap-2 rounded-full border border-pd-secondary/40 bg-pd-secondary-container/40 py-2.5 text-xs font-bold text-pd-on-secondary-container hover:bg-pd-secondary-container/60"
+            >
+              <MessageCircle className="h-4 w-4" /> Send Pickup Code on WhatsApp
+            </a>
+            <p className="mt-2 text-[11px] text-pd-ink-muted">
+              Show pickup code <span className="font-mono font-semibold">#{upiOrder.order.code}</span>{' '}
+              at {upiOrder.stall.name}.
             </p>
           </div>
         </div>

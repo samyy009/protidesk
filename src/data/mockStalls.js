@@ -13,6 +13,7 @@ export const MENU_TEMPLATES = [
   {
     name: 'Protein Sprout Salad Tray',
     price: 50,
+    proteinGrams: 22,
     tag: 'Post-Workout',
     season: 'ALL_YEAR',
     prepared: 40,
@@ -21,6 +22,7 @@ export const MENU_TEMPLATES = [
   {
     name: 'Boiled Eggs & Black Chana Box',
     price: 60,
+    proteinGrams: 24,
     tag: 'Quick Breakfast',
     season: 'WINTER',
     prepared: 30,
@@ -29,6 +31,7 @@ export const MENU_TEMPLATES = [
   {
     name: 'Overnight Oats & Chia Fruit Bowl',
     price: 120,
+    proteinGrams: 16,
     tag: 'Quick Breakfast',
     season: 'SUMMER',
     prepared: 30,
@@ -37,6 +40,7 @@ export const MENU_TEMPLATES = [
   {
     name: 'Loaded PB Fruit Toast',
     price: 90,
+    proteinGrams: 14,
     tag: 'Pre-Workout',
     season: 'ALL_YEAR',
     prepared: 25,
@@ -45,6 +49,7 @@ export const MENU_TEMPLATES = [
   {
     name: 'Banana & Honey Rice Cakes (2 pcs)',
     price: 80,
+    proteinGrams: 8,
     tag: 'Pre-Workout',
     season: 'ALL_YEAR',
     prepared: 20,
@@ -54,6 +59,7 @@ export const MENU_TEMPLATES = [
 
 const nowIso = new Date().toISOString();
 const staleCheckinIso = new Date(Date.now() - 45 * 60 * 1000).toISOString();
+const oldHygieneIso = new Date(Date.now() - 9 * 24 * 60 * 60 * 1000).toISOString();
 
 export const INITIAL_ZONES = [
   {
@@ -74,6 +80,7 @@ export const INITIAL_STALLS = [
     approvalStatus: 'ACTIVE', // PENDING | ACTIVE | SUSPENDED
     fssaiNumber: '21224001000482',
     verifiedClean: true,
+    hygieneLastCheckedAt: nowIso,
     hygieneChecks: {
       gloves: true,
       coveredPrep: true,
@@ -91,12 +98,14 @@ export const INITIAL_STALLS = [
     lastCheckinAt: nowIso,
     slotCapacity: 15,
     upiId: 'raju.sprouts@upi',
+    phone: '919000000001',
     clearOutSavedCount: 6,
     items: [
       {
         id: 'item-1',
         name: 'Protein Sprout Salad Tray',
         price: 50,
+        proteinGrams: 22,
         tag: 'Post-Workout',
         season: 'ALL_YEAR',
         prepared: 50,
@@ -108,6 +117,7 @@ export const INITIAL_STALLS = [
         id: 'item-2',
         name: 'Boiled Eggs & Black Chana Box',
         price: 60,
+        proteinGrams: 24,
         tag: 'Quick Breakfast',
         season: 'WINTER',
         prepared: 35,
@@ -125,6 +135,7 @@ export const INITIAL_STALLS = [
     approvalStatus: 'ACTIVE',
     fssaiNumber: '21224001000913',
     verifiedClean: true,
+    hygieneLastCheckedAt: nowIso,
     hygieneChecks: {
       gloves: true,
       coveredPrep: true,
@@ -142,12 +153,14 @@ export const INITIAL_STALLS = [
     lastCheckinAt: nowIso,
     slotCapacity: 12,
     upiId: 'freshbowl.popup@upi',
+    phone: '919000000002',
     clearOutSavedCount: 4,
     items: [
       {
         id: 'item-3',
         name: 'Overnight Oats & Chia Fruit Bowl',
         price: 120,
+        proteinGrams: 16,
         tag: 'Quick Breakfast',
         season: 'SUMMER',
         prepared: 40,
@@ -159,6 +172,7 @@ export const INITIAL_STALLS = [
         id: 'item-4',
         name: 'Loaded Peanut Butter Fruit Toast',
         price: 90,
+        proteinGrams: 14,
         tag: 'Pre-Workout',
         season: 'ALL_YEAR',
         prepared: 30,
@@ -170,6 +184,7 @@ export const INITIAL_STALLS = [
         id: 'item-5',
         name: 'Banana & Honey Rice Cakes (2 pcs)',
         price: 80,
+        proteinGrams: 8,
         tag: 'Pre-Workout',
         season: 'ALL_YEAR',
         prepared: 25,
@@ -187,6 +202,7 @@ export const INITIAL_STALLS = [
     approvalStatus: 'PENDING',
     fssaiNumber: '',
     verifiedClean: false,
+    hygieneLastCheckedAt: oldHygieneIso,
     hygieneChecks: {
       gloves: true,
       coveredPrep: false,
@@ -204,12 +220,14 @@ export const INITIAL_STALLS = [
     lastCheckinAt: staleCheckinIso, // triggers Dead-Man's Switch demo highlight
     slotCapacity: 10,
     upiId: 'suresh.corn@upi',
+    phone: '919000000003',
     clearOutSavedCount: 2,
     items: [
       {
         id: 'item-6',
         name: 'Warm Sweet Corn & Chana Cup',
         price: 50,
+        proteinGrams: 11,
         tag: 'Pre-Workout',
         season: 'MONSOON',
         prepared: 30,
