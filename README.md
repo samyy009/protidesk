@@ -70,6 +70,11 @@ npm run preview
 
 *(If `.env` is left empty, the entire app stays 100% functional using `localStorage` fallback!)*
 
+### Automated Keep-Alive & GitHub Actions (₹0)
+- **Supabase Keep-Alive (`supabase-keepalive.yml`):** Add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in GitHub → **Settings → Secrets and variables → Actions** to ping your DB every 3 days (prevents 7-day free-tier auto-pause) + daily morning check. Run locally anytime via `npm run db:health`.
+- **Automated PR Rules (`pr-automation.yml`):** Validates `### Changes Made` & `### Testing`, auto-assigns reviewer (`@samyy009` ↔ `@NandeeshMN`), and auto-labels PRs (`frontend` / `backend` / `automation`).
+- **1-Command Ship (`npm run ship`):** Runs `git status` → stash/pull `main` → `feature/<task>` → `npm run build` → commit → push → opens pre-filled PR.
+
 ---
 
 ## Free Production Deployment (Vercel / Netlify)

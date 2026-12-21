@@ -30,6 +30,14 @@ jobs:
           VITE_SUPABASE_URL: ''
           VITE_SUPABASE_ANON_KEY: ''
 
+      - name: Security & Syntax Check (no .env committed)
+        run: |
+          if [ -n "$(git ls-files .env .env.local)" ]; then
+            echo "ERROR: .env secrets file was committed!"
+            exit 1
+          fi
+          node --check scripts/db-healthcheck.mjs
+
       - name: Verify PWA and SPA routing files in dist
         run: |
           test -f dist/index.html
