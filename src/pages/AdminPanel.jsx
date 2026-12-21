@@ -185,6 +185,31 @@ export default function AdminPanel({
     (sum, s) => sum + (s.clearOutSavedCount || 0),
     0
   );
+  const totalGrossRevenue = stalls.reduce(
+    (sum, s) =>
+      sum +
+      s.items.reduce((is, i) => {
+        const sold =
+          typeof i.sold === 'number'
+            ? i.sold
+            : Math.max(0, (i.prepared || 0) - (i.stock || 0) - (i.walkInBuffer || 0));
+        return is + sold * (i.price || 0);
+      }, 0),
+    0
+  );
+  const totalPrepCost = stalls.reduce(
+    (sum, s) =>
+      sum +
+      s.items.reduce(
+        (is, i) =>
+          is +
+          (i.prepared || 0) *
+            (typeof i.unitCost === 'number' ? i.unitCost : Math.round((i.price || 0) * 0.55)),
+        0
+      ),
+    0
+  );
+  const totalNetProfit = totalGrossRevenue - totalPrepCost;
   const activePasses = passes.filter((p) => p.status === 'ACTIVE').length;
 
   const staleStalls = stalls.filter((s) => evaluateDeadManSwitch(s).isStale);
@@ -280,6 +305,30 @@ export default function AdminPanel({
             {activePasses}
           </p>
         </div>
+      </div>
+
+      {/* Platform-Wide P&L Progress Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-pd-outline-variant bg-pd-surface-low px-4 py-3 shadow-sm">
+        <div>
+          <p className="text-[11px] font-bold uppercase tracking-wide text-pd-ink-muted">
+            Stall Financial Progress (Today)
+          </p>
+          <p className="font-mono text-xs text-pd-ink tabular-nums">
+            Gross Revenue: <strong>₹{totalGrossRevenue}</strong> · Prep Cost:{' '}
+            <strong>₹{totalPrepCost}</strong>
+          </p>
+        </div>
+        <span
+          className={`rounded-full px-3 py-1 font-mono text-xs font-bold tabular-nums ${
+            totalNetProfit >= 0
+              ? 'bg-pd-secondary-container text-pd-on-secondary-container'
+              : 'bg-pd-error-container text-pd-on-error-container'
+          }`}
+        >
+          {totalNetProfit >= 0
+            ? `Net +₹${totalNetProfit}`
+            : `Net -₹${Math.abs(totalNetProfit)}`}
+        </span>
       </div>
 
       {/* Dead-Man's Switch Monitor */}

@@ -7,6 +7,7 @@ export default function StallMap({
   zone = null,
   officePin = null,
   gymPin = null,
+  userLocation = null,
   pickMode = null,
   onMapClick = null,
   heightClass = 'h-[260px]',
@@ -97,6 +98,27 @@ export default function StallMap({
         .addTo(group);
     }
 
+    // Draw Live Commuter GPS Marker
+    if (userLocation && Number.isFinite(userLocation.lat) && Number.isFinite(userLocation.lng)) {
+      L.circle([userLocation.lat, userLocation.lng], {
+        radius: 38,
+        color: '#0051AF',
+        fillColor: '#0069DE',
+        fillOpacity: 0.2,
+        weight: 1.5,
+      }).addTo(group);
+
+      L.circleMarker([userLocation.lat, userLocation.lng], {
+        radius: 7,
+        fillColor: '#0051AF',
+        color: '#ffffff',
+        weight: 3,
+        fillOpacity: 1,
+      })
+        .bindPopup('<strong>You (Live GPS)</strong>')
+        .addTo(group);
+    }
+
     // Draw Stall pins
     stalls.forEach((stall) => {
       const isPaused = !stall.isOpen || stall.rainMode === 'PAUSED_RAIN' || stall.emergencyClosed;
@@ -127,12 +149,14 @@ export default function StallMap({
         marker.on('click', () => onSelectStall(stall.id));
       }
     });
-  }, [stalls, zone, officePin, gymPin, onSelectStall]);
+  }, [stalls, zone, officePin, gymPin, userLocation, onSelectStall]);
 
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map) return;
-    if (stalls.length === 1 && Number.isFinite(stalls[0].lat) && Number.isFinite(stalls[0].lng)) {
+    if (userLocation && Number.isFinite(userLocation.lat) && Number.isFinite(userLocation.lng)) {
+      map.setView([userLocation.lat, userLocation.lng], 15, { animate: true });
+    } else if (stalls.length === 1 && Number.isFinite(stalls[0].lat) && Number.isFinite(stalls[0].lng)) {
       map.setView([stalls[0].lat, stalls[0].lng], 16, { animate: true });
     } else if (
       zone &&
@@ -141,7 +165,15 @@ export default function StallMap({
     ) {
       map.setView([zone.centerLat, zone.centerLng], map.getZoom(), { animate: true });
     }
-  }, [zone?.centerLat, zone?.centerLng, stalls.length, stalls[0]?.lat, stalls[0]?.lng]);
+  }, [
+    zone?.centerLat,
+    zone?.centerLng,
+    userLocation?.lat,
+    userLocation?.lng,
+    stalls.length,
+    stalls[0]?.lat,
+    stalls[0]?.lng,
+  ]);
 
   return (
     <div className="relative w-full">

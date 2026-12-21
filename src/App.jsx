@@ -10,6 +10,18 @@ import {
 import { checkRainStatus } from './services/weatherService';
 import {
   isSupabaseConfigured,
+  generateUuid,
+  fetchInitialProtiDeskData,
+  mapDbStallToUi,
+  mapDbMenuItemToUi,
+  mapDbOrderToUi,
+  mapDbPassToUi,
+  insertOrderToSupabase,
+  updateOrderInSupabase,
+  insertRoutinePassToSupabase,
+  insertStallWithItemsToSupabase,
+  insertMenuItemToSupabase,
+  upsertZoneToSupabase,
   loadLocalState,
   saveLocalState,
   supabase,
@@ -36,6 +48,17 @@ import AdminPanel from './pages/AdminPanel';
 import AuthModal from './components/AuthModal';
 import RoleGuard from './components/RoleGuard';
 import BottomNav from './components/BottomNav';
+import ToastCenter from './components/ToastCenter';
+
+function loadSafeArray(key, fallback) {
+  const val = loadLocalState(key, fallback);
+  return Array.isArray(val) ? val : fallback;
+}
+
+function loadSafeObject(key, fallback) {
+  const val = loadLocalState(key, fallback);
+  return val && typeof val === 'object' && !Array.isArray(val) ? val : fallback;
+}
 
 const STORAGE_KEYS = {
   stalls: 'protidesk_stalls_v3',
@@ -69,16 +92,16 @@ export default function App() {
     location.pathname.startsWith('/stall/');
 
   const [stalls, setStalls] = useState(() =>
-    loadLocalState(STORAGE_KEYS.stalls, INITIAL_STALLS)
+    loadSafeArray(STORAGE_KEYS.stalls, INITIAL_STALLS)
   );
   const [orders, setOrders] = useState(() =>
-    loadLocalState(STORAGE_KEYS.orders, INITIAL_ORDERS)
+    loadSafeArray(STORAGE_KEYS.orders, INITIAL_ORDERS)
   );
   const [passes, setPasses] = useState(() =>
-    loadLocalState(STORAGE_KEYS.passes, INITIAL_PASSES)
+    loadSafeArray(STORAGE_KEYS.passes, INITIAL_PASSES)
   );
   const [zone, setZone] = useState(() =>
-    loadLocalState(STORAGE_KEYS.zone, INITIAL_ZONES[0])
+    loadSafeObject(STORAGE_KEYS.zone, INITIAL_ZONES[0])
   );
   const [userArea, setUserArea] = useState(() =>
     loadLocalState(STORAGE_KEYS.area, INITIAL_ZONES[0].name)
@@ -94,6 +117,19 @@ export default function App() {
   );
   const [gymPin, setGymPin] = useState(() =>
     loadLocalState(STORAGE_KEYS.gymPin, { lat: 12.9728, lng: 77.6425 })
+    loadSafeObject(STORAGE_KEYS.user, {
+      id: 'demo-buyer',
+      name: 'Guest',
+      role: 'BUYER',
+      routineMode: 'OFFICE_5DAY',
+      mode: 'LOCAL_DEMO',
+    })
+  );
+  const [officePin, setOfficePin] = useState(() =>
+    loadSafeObject(STORAGE_KEYS.officePin, { lat: 12.9356, lng: 77.6248 })
+  );
+  const [gymPin, setGymPin] = useState(() =>
+    loadSafeObject(STORAGE_KEYS.gymPin, { lat: 12.9364, lng: 77.6261 })
   );
   const [lang, setLang] = useState(() =>
     loadLocalState(STORAGE_KEYS.lang, 'en')
@@ -101,7 +137,14 @@ export default function App() {
   const [activePartnerStallId, setActivePartnerStallId] = useState(
     stalls[0]?.id || 'stall-1'
   );
-  const [weather, setWeather] = useState({ isRaining: false, precipitation: 0 });
+  const [weather, setWeather] = useState({
+    isRaining: false,
+    precipitation: 0,
+    precipitationProb: 0,
+    rainModeRecommended: false,
+  });
+  const [liveUserLocation, setLiveUserLocation] = useState(null);
+  const [toasts, setToasts] = useState([]);
   const [realtimeStatus, setRealtimeStatus] = useState(
     isSupabaseConfigured ? 'CONNECTING' : 'LOCAL'
   );
@@ -116,6 +159,21 @@ export default function App() {
 
   const t = useT(lang);
 
+  const dismissToast = useCallback((id) => {
+    setToasts((prev) => prev.filter((item) => item.id !== id));
+  }, []);
+
+  const pushToast = useCallback(
+    ({ type = 'info', title, message }) => {
+      const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      setToasts((prev) => [{ id, type, title, message }, ...prev].slice(0, 4));
+      setTimeout(() => {
+        setToasts((prev) => prev.filter((item) => item.id !== id));
+      }, 4800);
+    },
+    []
+  );
+
   // Persist to localStorage for offline/demo resilience
   useEffect(() => saveLocalState(STORAGE_KEYS.stalls, stalls), [stalls]);
   useEffect(() => saveLocalState(STORAGE_KEYS.orders, orders), [orders]);
@@ -128,15 +186,24 @@ export default function App() {
   useEffect(() => saveLocalState(STORAGE_KEYS.gymPin, gymPin), [gymPin]);
   useEffect(() => saveLocalState(STORAGE_KEYS.lang, lang), [lang]);
 
-  // Free Open-Meteo weather check
+  // Free Open-Meteo weather check + warning popup if high rain chance
   useEffect(() => {
-    checkRainStatus(zone.centerLat, zone.centerLng).then(setWeather);
-  }, [zone.centerLat, zone.centerLng]);
+    checkRainStatus(zone.centerLat, zone.centerLng).then((w) => {
+      setWeather(w);
+      if (w.rainModeRecommended) {
+        pushToast({
+          type: 'warning',
+          title: 'Rain Warning in Your Zone',
+          message: `Rain risk ${w.precipitationProb ?? 0}% — Vendors may switch to Shelter Drop (+1 pass rollover if paused).`,
+        });
+      }
+    });
+  }, [zone.centerLat, zone.centerLng, pushToast]);
 
   // Flush offline queue handler
   const handleFlushQueue = useCallback(async () => {
     if (!navigator.onLine) return;
-    const { remaining } = await flushOfflineQueue(async (action) => {
+    const { synced, remaining } = await flushOfflineQueue(async (action) => {
       if (action.type === 'STOCK_UPDATE') {
         await syncStockUpdateToSupabase(action.itemId, action.nextStock);
       } else if (action.type === 'ORDER_PICKED_UP') {
@@ -144,7 +211,14 @@ export default function App() {
       }
     });
     setOfflineQueueCount(remaining.length);
-  }, []);
+    if (synced > 0) {
+      pushToast({
+        type: 'success',
+        title: 'Offline Changes Synced',
+        message: `${synced} queued action(s) synced cleanly.`,
+      });
+    }
+  }, [pushToast]);
 
   // Network online/offline listeners
   useEffect(() => {
@@ -152,7 +226,14 @@ export default function App() {
       setIsOnline(true);
       handleFlushQueue();
     };
-    const onOffline = () => setIsOnline(false);
+    const onOffline = () => {
+      setIsOnline(false);
+      pushToast({
+        type: 'warning',
+        title: 'You Are Offline',
+        message: 'Changes are safely saved locally and queued for auto-sync.',
+      });
+    };
 
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
@@ -162,6 +243,47 @@ export default function App() {
     };
   }, [handleFlushQueue]);
 
+  // Hydrate initial PostgreSQL data when Supabase is configured
+  useEffect(() => {
+    if (!isSupabaseConfigured) return;
+    let cancelled = false;
+    fetchInitialProtiDeskData()
+      .then((res) => {
+        if (cancelled || !res) return;
+        if (res.zone) setZone(res.zone);
+        if (res.stalls.length > 0) {
+          setStalls(res.stalls);
+          setActivePartnerStallId((prev) =>
+            res.stalls.some((s) => s.id === prev) ? prev : res.stalls[0].id
+          );
+          setOrders(res.orders);
+          setPasses(res.passes);
+          pushToast({
+            type: 'live',
+            title: 'PostgreSQL Connected',
+            message: `Synced ${res.stalls.length} stall(s) and ${res.orders.length} order(s) from Supabase.`,
+          });
+        } else {
+          pushToast({
+            type: 'warning',
+            title: 'Supabase Connected (0 Stalls in DB)',
+            message: 'Showing local dummy data. Run supabase/seed.sql in SQL Editor to preload sample stalls.',
+          });
+        }
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        pushToast({
+          type: 'warning',
+          title: 'Supabase Read Fallback',
+          message: `${err?.message || 'Using local cache'}. Check schema.sql & .env.`,
+        });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [pushToast]);
+
   // Supabase Realtime subscriptions (graceful no-op in local mode)
   useEffect(() => {
     const unsubscribe = subscribeToProtiDeskRealtime({
@@ -169,52 +291,108 @@ export default function App() {
       onStallChange: (payload) => {
         const rec = payload.new;
         if (!rec?.id) return;
-        setStalls((prev) =>
-          prev.map((s) =>
+        setStalls((prev) => {
+          const exists = prev.some((s) => s.id === rec.id);
+          if (!exists && payload.eventType === 'INSERT') {
+            return [...prev, mapDbStallToUi(rec, [])];
+          }
+          return prev.map((s) =>
             s.id === rec.id
               ? {
                   ...s,
+                  name: rec.name ?? s.name,
+                  landmark: rec.landmark ?? s.landmark,
+                  approvalStatus: rec.approval_status ?? s.approvalStatus,
+                  verifiedClean: rec.verified_clean ?? s.verifiedClean,
                   isOpen: rec.is_open ?? s.isOpen,
                   rainMode: rec.rain_mode ?? s.rainMode,
                   clearOutActive: rec.clear_out_active ?? s.clearOutActive,
                   emergencyClosed: rec.emergency_closed ?? s.emergencyClosed,
                   lat: rec.lat ?? s.lat,
                   lng: rec.lng ?? s.lng,
+                  lastCheckinAt: rec.last_checkin_at ?? s.lastCheckinAt,
                 }
               : s
-          )
-        );
+          );
+        });
       },
       onMenuItemChange: (payload) => {
         const rec = payload.new;
         if (!rec?.id) return;
         setStalls((prev) =>
-          prev.map((s) =>
-            s.id === rec.stall_id
-              ? {
-                  ...s,
-                  items: s.items.map((i) =>
-                    i.id === rec.id
-                      ? { ...i, stock: rec.daily_stock ?? i.stock }
-                      : i
-                  ),
-                }
-              : s
-          )
+          prev.map((s) => {
+            if (s.id !== rec.stall_id) return s;
+            const exists = s.items.some((i) => i.id === rec.id);
+            if (!exists && payload.eventType === 'INSERT') {
+              return { ...s, items: [...s.items, mapDbMenuItemToUi(rec)] };
+            }
+            return {
+              ...s,
+              items: s.items.map((i) =>
+                i.id === rec.id
+                  ? {
+                      ...i,
+                      stock: rec.daily_stock ?? i.stock,
+                      sold: rec.sold_qty ?? i.sold,
+                      prepared: rec.prepared_qty ?? i.prepared,
+                      walkInBuffer: rec.walk_in_buffer ?? i.walkInBuffer,
+                    }
+                  : i
+              ),
+            };
+          })
         );
       },
       onOrderChange: (payload) => {
         const rec = payload.new;
         if (!rec?.id) return;
+        const mapped = mapDbOrderToUi(rec);
+        setOrders((prev) => {
+          const exists = prev.some((o) => o.id === mapped.id);
+          if (exists) {
+            return prev.map((o) => (o.id === mapped.id ? mapped : o));
+          }
+          return [mapped, ...prev];
+        });
         if (payload.eventType === 'INSERT') {
           playOrderChime('order');
+          pushToast({
+            type: 'live',
+            title: `New Live Order #${mapped.code}`,
+            message: `${mapped.qty}x ${mapped.itemName} · Slot ${mapped.slot}`,
+          });
         } else if (payload.eventType === 'UPDATE' && rec.two_mins_away) {
           playOrderChime('twoMinsAway');
+          pushToast({
+            type: 'live',
+            title: `2 Mins Away · #${mapped.code}`,
+            message: `Commuter approaching for ${mapped.itemName}!`,
+          });
         }
+      },
+      onPassChange: (payload) => {
+        const rec = payload.new;
+        if (!rec?.id) return;
+        setPasses((prev) => {
+          const exists = prev.some((p) => p.id === rec.id);
+          if (exists) {
+            return prev.map((p) =>
+              p.id === rec.id
+                ? {
+                    ...p,
+                    remainingDays: rec.remaining_days ?? p.remainingDays,
+                    rolloverDaysAdded: rec.rollover_days_added ?? p.rolloverDaysAdded,
+                    status: rec.status ?? p.status,
+                  }
+                : p
+            );
+          }
+          return [mapDbPassToUi(rec, stalls), ...prev];
+        });
       },
     });
     return unsubscribe;
-  }, []);
+  }, [pushToast]);
 
   // Actions
   const handlePlaceOrder = (
@@ -235,13 +413,36 @@ export default function App() {
       !targetStall ||
       !targetStall.isOpen ||
       targetStall.rainMode === 'PAUSED_RAIN' ||
-      targetStall.emergencyClosed ||
-      item.stock <= 0 ||
-      slotBooked >= slotCap
+      targetStall.emergencyClosed
     ) {
+      pushToast({
+        type: 'warning',
+        title: 'Stall Currently Closed',
+        message: 'Check the Smart Swap banner for the nearest open verified stall.',
+      });
       return null;
     }
 
+    if (item.stock <= 0) {
+      pushToast({
+        type: 'error',
+        title: 'Tray Sold Out',
+        message: `${item.name} just sold out! Pick another tray or nearby stall.`,
+      });
+      return null;
+    }
+
+    if (slotBooked >= slotCap) {
+      pushToast({
+        type: 'warning',
+        title: 'Pickup Slot Full',
+        message: `${slot} reached its ${slotCap}-tray capacity. Pick the next open slot.`,
+      });
+      return null;
+    }
+
+    const nextStock = Math.max(0, item.stock - 1);
+    const nextSold = (item.sold || 0) + 1;
     setStalls((prev) =>
       prev.map((s) =>
         s.id === stallId
@@ -252,7 +453,7 @@ export default function App() {
                 : s.clearOutSavedCount || 0,
               items: s.items.map((i) =>
                 i.id === item.id
-                  ? { ...i, stock: Math.max(0, i.stock - 1), sold: (i.sold || 0) + 1 }
+                  ? { ...i, stock: nextStock, sold: nextSold }
                   : i
               ),
             }
@@ -260,9 +461,10 @@ export default function App() {
       )
     );
 
+    const code = String(Math.floor(1000 + Math.random() * 9000));
     const newOrder = {
-      id: `ORD-${Date.now()}`,
-      code: String(Math.floor(1000 + Math.random() * 9000)),
+      id: generateUuid(),
+      code,
       stallId,
       itemId: item.id,
       itemName: item.name,
@@ -278,18 +480,55 @@ export default function App() {
     };
 
     setOrders((prev) => [newOrder, ...prev]);
+    insertOrderToSupabase(newOrder).catch(() => {});
+    syncStockUpdateToSupabase(item.id, nextStock, nextSold).catch(() => {});
     playOrderChime('order');
+    pushToast({
+      type: 'success',
+      title: `Pickup Code #${code} Confirmed`,
+      message: `${item.name} · ${slot} at ${targetStall.name}`,
+    });
+    if (nextStock > 0 && nextStock <= 3) {
+      pushToast({
+        type: 'warning',
+        title: `Low Stock Warning`,
+        message: `Only ${nextStock} ${item.name} left at ${targetStall.name}!`,
+      });
+    }
     return newOrder;
   };
 
   const handleTwoMinsAway = (orderId) => {
+    const ord = orders.find((o) => o.id === orderId);
     setOrders((prev) =>
       prev.map((o) => (o.id === orderId ? { ...o, twoMinsAway: true } : o))
     );
+    updateOrderInSupabase(orderId, { two_mins_away: true }).catch(() => {});
     playOrderChime('twoMinsAway');
+    pushToast({
+      type: 'live',
+      title: '2-Min Drive-By Ping Sent!',
+      message: ord
+        ? `Stall alerted for Code #${ord.code} — tray ready at curb.`
+        : 'Vendor alerted with audio chime!',
+    });
+  };
+
+  const handleMarkOrderReady = (orderId) => {
+    const ord = orders.find((o) => o.id === orderId);
+    setOrders((prev) =>
+      prev.map((o) => (o.id === orderId ? { ...o, status: 'READY' } : o))
+    );
+    syncOrderStatusToSupabase(orderId, 'READY').catch(() => {});
+    pushToast({
+      type: 'success',
+      title: ord ? `Order #${ord.code} Ready!` : 'Order Marked Ready',
+      message: 'Buyer stepper updated to Ready at Stall.',
+    });
   };
 
   const handleMarkOrderPickedUp = (orderId) => {
+    const ord = orders.find((o) => o.id === orderId);
     setOrders((prev) =>
       prev.map((o) => (o.id === orderId ? { ...o, status: 'PICKED_UP' } : o))
     );
@@ -303,6 +542,11 @@ export default function App() {
         setOfflineQueueCount(q.length);
       });
     }
+    pushToast({
+      type: 'success',
+      title: ord ? `Order #${ord.code} Handed Off` : 'Order Handed Off',
+      message: 'Completed pickup logged cleanly.',
+    });
   };
 
   const handleCancelNoShowOrder = (orderId) => {
@@ -321,21 +565,24 @@ export default function App() {
         s.id === target.stallId
           ? {
               ...s,
-              items: s.items.map((i) =>
-                i.id === target.itemId || i.name === target.itemName
-                  ? {
-                      ...i,
-                      stock: i.stock + qtyBack,
-                      sold: Math.max(0, (i.sold || 0) - qtyBack),
-                    }
-                  : i
-              ),
+              items: s.items.map((i) => {
+                if (i.id !== target.itemId && i.name !== target.itemName) return i;
+                const nextStock = i.stock + qtyBack;
+                const nextSold = Math.max(0, (i.sold || 0) - qtyBack);
+                syncStockUpdateToSupabase(i.id, nextStock, nextSold).catch(() => {});
+                return { ...i, stock: nextStock, sold: nextSold };
+              }),
             }
           : s
       )
     );
 
     syncOrderStatusToSupabase(orderId, 'CANCELLED').catch(() => {});
+    pushToast({
+      type: 'warning',
+      title: `No-Show Reclaimed (+${qtyBack} Stock)`,
+      message: `Order #${target.code} cancelled — tray returned to live inventory.`,
+    });
   };
 
   const handleMarkOrderPaidClaim = (orderId) => {
@@ -344,6 +591,7 @@ export default function App() {
         o.id === orderId ? { ...o, paymentStatus: 'CLAIMED_PAID' } : o
       )
     );
+    updateOrderInSupabase(orderId, { payment_status: 'CLAIMED_PAID' }).catch(() => {});
   };
 
   const handleMorningStart = (stallId, itemUpdates) => {
@@ -365,11 +613,15 @@ export default function App() {
                   0,
                   Math.min(safePrepared, Number(upd.walkInBuffer) || 0)
                 );
+                const nextStock = Math.max(0, safePrepared - safeBuffer);
+                syncStockUpdateToSupabase(item.id, nextStock, 0, safePrepared, safeBuffer).catch(
+                  () => {}
+                );
                 return {
                   ...item,
                   prepared: safePrepared,
                   walkInBuffer: safeBuffer,
-                  stock: Math.max(0, safePrepared - safeBuffer),
+                  stock: nextStock,
                   sold: 0,
                 };
               }),
@@ -377,11 +629,27 @@ export default function App() {
           : s
       )
     );
+    syncStallPatchToSupabase(stallId, {
+      is_open: true,
+      emergency_closed: false,
+      last_checkin_at: now,
+    }).catch(() => {});
     handlePinLocation(stallId);
   };
 
   const handleAddStall = (newStall) => {
-    setStalls((prev) => [...prev, newStall]);
+    const normalized = {
+      ...newStall,
+      id: generateUuid(),
+      items: (newStall.items || []).map((item) => ({ ...item, id: generateUuid() })),
+    };
+    setStalls((prev) => [...prev, normalized]);
+    insertStallWithItemsToSupabase(normalized).catch(() => {});
+    pushToast({
+      type: 'success',
+      title: 'Stall Added (Pending Review)',
+      message: `${normalized.name} added to stall directory.`,
+    });
   };
 
   const handleResetDemoData = () => {
@@ -391,6 +659,12 @@ export default function App() {
     setZone(INITIAL_ZONES[0]);
     setUserArea(INITIAL_ZONES[0].name);
     setUsual(null);
+    setLiveUserLocation(null);
+    pushToast({
+      type: 'info',
+      title: 'Demo Data Reset',
+      message: 'All stalls, orders, and passes restored to clean dummy state.',
+    });
   };
 
   const handleUpdateStock = (stallId, itemId, delta) => {
@@ -445,6 +719,10 @@ export default function App() {
     const safePrepared = Math.max(0, prepared);
     const safeBuffer = Math.max(0, Math.min(safePrepared, walkInBuffer));
     const listedCap = Math.max(0, safePrepared - safeBuffer);
+    const currentItem = stalls
+      .find((s) => s.id === stallId)
+      ?.items.find((i) => i.id === itemId);
+    const nextStock = Math.min(currentItem?.stock ?? listedCap, listedCap);
 
     setStalls((prev) =>
       prev.map((s) =>
@@ -457,7 +735,7 @@ export default function App() {
                       ...i,
                       prepared: safePrepared,
                       walkInBuffer: safeBuffer,
-                      stock: Math.min(i.stock, listedCap),
+                      stock: nextStock,
                     }
                   : i
               ),
@@ -465,6 +743,13 @@ export default function App() {
           : s
       )
     );
+    syncStockUpdateToSupabase(
+      itemId,
+      nextStock,
+      currentItem?.sold,
+      safePrepared,
+      safeBuffer
+    ).catch(() => {});
   };
 
   const handleUpdateSlotCapacity = (stallId, slotCapacity) => {
@@ -472,6 +757,7 @@ export default function App() {
     setStalls((prev) =>
       prev.map((s) => (s.id === stallId ? { ...s, slotCapacity: safe } : s))
     );
+    syncStallPatchToSupabase(stallId, { slot_capacity: safe }).catch(() => {});
   };
 
   const handleToggleOpen = (stallId) => {
@@ -529,20 +815,43 @@ export default function App() {
         )
       );
       triggerRainRolloverRPC(stallId).catch(() => {});
+      pushToast({
+        type: 'warning',
+        title: 'Rain Pause Enabled (+1 Day Rollover)',
+        message: 'Active Routine Passes extended +1 day & Smart Swap shown to buyers.',
+      });
     } else {
       syncStallPatchToSupabase(stallId, {
         rain_mode: mode,
         is_open: true,
       }).catch(() => {});
+      pushToast({
+        type: 'info',
+        title: mode === 'SHELTER_DROP' ? 'Shelter Drop Mode On' : 'Normal Stall Mode On',
+        message:
+          mode === 'SHELTER_DROP'
+            ? 'Orders routed to covered Gym/Office reception handoff.'
+            : 'Regular stall pickup resumed.',
+      });
     }
   };
 
   const handleToggleClearOut = (stallId) => {
+    const target = stalls.find((s) => s.id === stallId);
+    const nextClearOut = !target?.clearOutActive;
     setStalls((prev) =>
       prev.map((s) =>
-        s.id === stallId ? { ...s, clearOutActive: !s.clearOutActive } : s
+        s.id === stallId ? { ...s, clearOutActive: nextClearOut } : s
       )
     );
+    syncStallPatchToSupabase(stallId, { clear_out_active: nextClearOut }).catch(() => {});
+    pushToast({
+      type: nextClearOut ? 'live' : 'info',
+      title: nextClearOut ? '25% Morning Clear-Out Active!' : 'Clear-Out Ended',
+      message: nextClearOut
+        ? 'Nearby office & gym commuters now see 25% OFF on remaining bowls.'
+        : 'Prices restored to regular rates.',
+    });
   };
 
   const handleEmergencyClose = (stallId) => {
@@ -567,6 +876,13 @@ export default function App() {
       emergency_closed: nextEmergency,
       is_open: !nextEmergency,
     }).catch(() => {});
+    pushToast({
+      type: nextEmergency ? 'error' : 'success',
+      title: nextEmergency ? 'Emergency Close Triggered' : 'Stall Resumed',
+      message: nextEmergency
+        ? 'New orders frozen immediately and active buyers alerted.'
+        : 'Stall is open for Express Pickup again.',
+    });
   };
 
   const handlePinLocation = (stallId) => {
@@ -592,14 +908,19 @@ export default function App() {
         landmark: label,
         last_checkin_at: now,
       }).catch(() => {});
+      pushToast({
+        type: 'success',
+        title: 'Live Stall Location Pinned',
+        message: `Updated to ${cleanLat}, ${cleanLng} on the OpenStreetMap discovery map.`,
+      });
     };
 
     if (!navigator.geolocation) {
       const target = stalls.find((s) => s.id === stallId);
       if (target) {
         updateCoords(
-          target.lat + 0.0008,
-          target.lng + 0.0006,
+          target.lat + 0.0005,
+          target.lng + 0.0004,
           'Relocated Spot (Demo GPS Check-In)'
         );
       }
@@ -613,25 +934,72 @@ export default function App() {
           pos.coords.longitude,
           'Updated via Live GPS Pin Today'
         );
-        alert('Today’s live stall location updated on the map!');
       },
       () => {
-        alert('Location permission blocked. Please allow GPS access in your browser.');
+        const target = stalls.find((s) => s.id === stallId);
+        if (target) {
+          updateCoords(
+            target.lat + 0.0004,
+            target.lng + 0.0003,
+            'Relocated Spot (Fallback Pin)'
+          );
+        }
+        pushToast({
+          type: 'warning',
+          title: 'Browser GPS Blocked — Used Zone Fallback Pin',
+          message: 'Allow location access in browser settings for real street GPS.',
+        });
+      }
+    );
+  };
+
+  const handleRequestLiveLocation = () => {
+    if (!navigator.geolocation) {
+      setLiveUserLocation({ lat: officePin.lat, lng: officePin.lng });
+      pushToast({
+        type: 'info',
+        title: 'Demo Live GPS Enabled',
+        message: 'Centered on Tech Park Gate 2 zone (browser GPS unavailable).',
+      });
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const coords = {
+          lat: Number(pos.coords.latitude.toFixed(5)),
+          lng: Number(pos.coords.longitude.toFixed(5)),
+        };
+        setLiveUserLocation(coords);
+        pushToast({
+          type: 'live',
+          title: 'Live GPS Active',
+          message: `Showing walking distance from your live spot (${coords.lat}, ${coords.lng}).`,
+        });
+      },
+      () => {
+        setLiveUserLocation({ lat: officePin.lat, lng: officePin.lng });
+        pushToast({
+          type: 'warning',
+          title: 'GPS Permission Denied — Using Pinned Office Gate',
+          message: 'Allow location permission for real live coordinates.',
+        });
       }
     );
   };
 
   const handleAddMenuItem = (stallId, newItem) => {
+    const normalizedItem = { ...newItem, id: generateUuid() };
     setStalls((prev) =>
       prev.map((s) =>
-        s.id === stallId ? { ...s, items: [...s.items, newItem] } : s
+        s.id === stallId ? { ...s, items: [...s.items, normalizedItem] } : s
       )
     );
+    insertMenuItemToSupabase(stallId, normalizedItem).catch(() => {});
   };
 
   const handleActivatePass = (plan) => {
     const newPass = {
-      id: `PASS-${Date.now()}`,
+      id: generateUuid(),
       ...plan,
       remainingDays: plan.totalDays,
       rolloverDaysAdded: 0,
@@ -639,21 +1007,47 @@ export default function App() {
       createdAt: new Date().toISOString(),
     };
     setPasses((prev) => [newPass, ...prev]);
+    insertRoutinePassToSupabase(newPass).catch(() => {});
+    pushToast({
+      type: 'success',
+      title: `${plan.title} Activated!`,
+      message: `${plan.totalDays} days linked to ${plan.stallName} (+1 Rain Rollover protected).`,
+    });
   };
 
   const handleUpdateStallAdmin = (stallId, patch) => {
     setStalls((prev) =>
       prev.map((s) => (s.id === stallId ? { ...s, ...patch } : s))
     );
+    const dbPatch = {};
+    if (patch.approvalStatus !== undefined) dbPatch.approval_status = patch.approvalStatus;
+    if (patch.verifiedClean !== undefined) dbPatch.verified_clean = patch.verifiedClean;
+    if (patch.fssaiNumber !== undefined) dbPatch.fssai_number = patch.fssaiNumber;
+    if (patch.hygieneLastCheckedAt !== undefined) {
+      dbPatch.hygiene_last_checked_at = patch.hygieneLastCheckedAt;
+    }
+    if (patch.hygieneChecks) {
+      dbPatch.hygiene_gloves = Boolean(patch.hygieneChecks.gloves);
+      dbPatch.hygiene_covered_prep = Boolean(patch.hygieneChecks.coveredPrep);
+      dbPatch.hygiene_clean_packaging = Boolean(patch.hygieneChecks.cleanPackaging);
+      dbPatch.hygiene_fssai_verified = Boolean(patch.hygieneChecks.fssaiVerified);
+    }
+    if (Object.keys(dbPatch).length > 0) {
+      syncStallPatchToSupabase(stallId, dbPatch).catch(() => {});
+    }
   };
 
   const handleForceCloseStall = (stallId) => {
+    const now = new Date().toISOString();
     setStalls((prev) =>
       prev.map((s) =>
         s.id === stallId
-          ? { ...s, isOpen: false, lastCheckinAt: new Date().toISOString() }
+          ? { ...s, isOpen: false, lastCheckinAt: now }
           : s
       )
+    );
+    syncStallPatchToSupabase(stallId, { is_open: false, last_checkin_at: now }).catch(
+      () => {}
     );
   };
 
@@ -687,6 +1081,7 @@ export default function App() {
     zone,
     officePin,
     gymPin,
+    userLocation: liveUserLocation,
     lang,
     user,
     userArea,
@@ -702,6 +1097,8 @@ export default function App() {
     onActivatePass: handleActivatePass,
     onSaveUsual: setUsual,
     onClaimOrderPaid: handleMarkOrderPaidClaim,
+    onRequestLiveLocation: handleRequestLiveLocation,
+    onNotify: pushToast,
   };
 
   // Standalone Stitch Landing Page (/)
@@ -780,6 +1177,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen overflow-x-hidden bg-pd-bg pb-24 text-pd-ink md:pb-16">
+      <ToastCenter toasts={toasts} onDismiss={dismissToast} />
       <header className="no-print sticky top-0 z-30 border-b border-pd-outline-variant bg-pd-surface/95 backdrop-blur">
         <div className="mx-auto flex max-w-2xl flex-wrap items-center justify-between gap-2.5 px-4 py-3">
           <div className="flex min-w-0 items-center gap-2.5">
@@ -878,6 +1276,7 @@ export default function App() {
                   onToggleClearOut={handleToggleClearOut}
                   onEmergencyClose={handleEmergencyClose}
                   onPinLocation={handlePinLocation}
+                  onMarkOrderReady={handleMarkOrderReady}
                   onMarkOrderPickedUp={handleMarkOrderPickedUp}
                   onCancelNoShowOrder={handleCancelNoShowOrder}
                   onMorningStart={handleMorningStart}
@@ -898,7 +1297,10 @@ export default function App() {
                   stalls={stalls}
                   passes={passes}
                   zone={zone}
-                  onUpdateZone={setZone}
+                  onUpdateZone={(nextZone) => {
+                    setZone(nextZone);
+                    upsertZoneToSupabase(nextZone).catch(() => {});
+                  }}
                   onUpdateStallAdmin={handleUpdateStallAdmin}
                   onForceCloseStall={handleForceCloseStall}
                   onAddStall={handleAddStall}
