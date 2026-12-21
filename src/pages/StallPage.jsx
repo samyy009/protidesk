@@ -9,33 +9,36 @@ export default function StallPage(props) {
 
   if (!stall) {
     return (
-      <div className="rounded-2xl border border-pd-outline-variant bg-pd-surface-lowest p-6 text-center shadow-sm">
-        <p className="font-headline text-base font-bold text-pd-ink">Stall not found</p>
-        <p className="mt-1 text-xs text-pd-ink-muted">
-          This QR standee may be outdated or removed.
-        </p>
-        <Link
-          to="/"
-          className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-pd-primary px-4 py-2 text-xs font-semibold text-pd-on-primary"
-        >
-          <ArrowLeft className="h-4 w-4" /> Browse Nearby Stalls
-        </Link>
+      <div className="flex min-h-screen items-center justify-center bg-light-surface p-gutter-md">
+        <div className="w-full max-w-sm rounded-xl border border-light-outline-variant/60 bg-light-surface-container-lowest p-gutter-xl text-center shadow-sm">
+          <p className="font-headline text-title-lg text-light-on-surface">
+            Stall not found
+          </p>
+          <p className="mt-1 font-body text-body-sm text-light-on-surface-variant">
+            This QR standee may be outdated or removed.
+          </p>
+          <Link to="/marketplace" className="btn-stitch-primary mt-4">
+            <ArrowLeft className="h-4 w-4" /> Browse Nearby Stalls
+          </Link>
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="space-y-3">
-      <div className="flex items-center justify-between rounded-full border border-pd-secondary/30 bg-pd-secondary-container/35 px-4 py-2">
-        <Link
-          to="/"
-          className="inline-flex items-center gap-1 text-xs font-bold text-pd-on-secondary-container hover:underline"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" /> All Stalls
-        </Link>
-        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-pd-on-secondary-container">
-          <QrCode className="h-3.5 w-3.5" /> Direct QR Standee View
-        </span>
+    <div className="min-h-screen bg-light-surface">
+      <div className="border-b border-light-outline-variant/50 bg-fresh-tint/60">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-page-margin py-2 md:px-gutter-lg">
+          <Link
+            to="/marketplace"
+            className="inline-flex items-center gap-1.5 font-label text-label-md text-light-primary hover:underline"
+          >
+            <ArrowLeft className="h-4 w-4" /> All Stalls
+          </Link>
+          <span className="inline-flex items-center gap-1 font-label text-label-sm text-light-primary">
+            <QrCode className="h-3.5 w-3.5" /> Stall Menu &amp; Pickup
+          </span>
+        </div>
       </div>
 
       <BuyerApp {...props} focusStallId={id} />
