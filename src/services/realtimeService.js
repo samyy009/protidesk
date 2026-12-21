@@ -1,13 +1,14 @@
 import { supabase, isSupabaseConfigured } from './supabaseClient';
 
 /**
- * Subscribes to Supabase Realtime changes for stalls, menu_items, and orders.
+ * Subscribes to Supabase Realtime changes for stalls, menu_items, orders, and routine_passes.
  * Gracefully no-ops when running in local/offline mock mode.
  */
 export function subscribeToProtiDeskRealtime({
   onStallChange,
   onMenuItemChange,
   onOrderChange,
+  onPassChange,
   onStatus,
 }) {
   if (!isSupabaseConfigured || !supabase) {
@@ -31,6 +32,11 @@ export function subscribeToProtiDeskRealtime({
       'postgres_changes',
       { event: '*', schema: 'public', table: 'orders' },
       (payload) => onOrderChange && onOrderChange(payload)
+    )
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'routine_passes' },
+      (payload) => onPassChange && onPassChange(payload)
     )
     .subscribe((status) => {
       if (onStatus) {

@@ -51,19 +51,22 @@ npm run preview
 
 ---
 
-## Free Supabase Setup (Live Multi-Phone Sync)
+## Free Supabase Setup (Live Multi-Phone PostgreSQL + PostGIS Sync)
 1. Create a free project at [supabase.com](https://supabase.com).
 2. Open **SQL Editor → New Query**, paste the full contents of [`supabase/schema.sql`](supabase/schema.sql), and click **Run**.
    - Enables `postgis` and `pgcrypto`
    - Creates `users`, `zones`, `stalls`, `menu_items`, `routine_passes`, `orders`, and `daily_inventory_logs`
    - Adds RPC functions: `get_nearby_stalls(user_lat, user_lng, radius_meters)` and `handle_rain_rollover(target_stall_id)`
-   - Enables Row Level Security (RLS) policies and Realtime publication on `stalls`, `menu_items`, and `orders`
-3. Copy `.env.example` to `.env` and fill in your Supabase keys:
+   - Enables Row Level Security (RLS) policies and Realtime publication on `stalls`, `menu_items`, `orders`, `routine_passes`, and `zones`
+3. *(Optional)* Run [`supabase/migrations/automations.sql`](supabase/migrations/automations.sql) for `v_next_day_prep_forecast` and Dead-Man's Switch SQL helpers.
+4. *(Optional)* Run [`supabase/seed.sql`](supabase/seed.sql) to preload 3 sample stalls and 1 zone into PostgreSQL for multi-phone testing.
+5. *(Only for open multi-phone pilot testing without Auth login)* Run [`supabase/dev_demo_rls.sql`](supabase/dev_demo_rls.sql), and re-run `schema.sql` before public production launch.
+6. Copy `.env.example` to `.env` and fill in your Supabase keys:
    ```env
    VITE_SUPABASE_URL=https://your-project-id.supabase.co
    VITE_SUPABASE_ANON_KEY=your-public-anon-key
    ```
-4. Restart `npm run dev`. The top badge switches from `LOCAL` to `LIVE` automatically when connected.
+7. Restart `npm run dev`. The top badge switches from `LOCAL` to `LIVE` automatically when connected.
 
 *(If `.env` is left empty, the entire app stays 100% functional using `localStorage` fallback!)*
 

@@ -21,6 +21,8 @@ LEFT JOIN routine_passes rp ON rp.stall_id = s.id AND rp.status = 'ACTIVE'
 LEFT JOIN daily_inventory_logs l ON l.menu_item_id = m.id
 GROUP BY s.id, s.name, m.id, m.name;
 
+GRANT SELECT ON v_next_day_prep_forecast TO anon, authenticated;
+
 -- 2. Dead-Man's Switch Function
 -- Automatically closes stalls that missed check-in for >30 minutes.
 CREATE OR REPLACE FUNCTION auto_check_dead_mans_switch()
