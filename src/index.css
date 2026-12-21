@@ -5,14 +5,44 @@
 html,
 body {
   overflow-x: hidden;
-  background-color: #FFF8F6;
-  color: #261814;
+  background-color: #F9FAF7;
+  color: #191C1B;
   font-family: 'Instrument Sans', system-ui, sans-serif;
   -webkit-tap-highlight-color: transparent;
 }
 
 h1, h2, h3, h4 {
-  font-family: 'Outfit', system-ui, sans-serif;
+  font-family: 'Afacad Flux', system-ui, sans-serif;
+}
+
+@layer components {
+  .btn-stitch-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-full bg-light-primary px-gutter-lg py-3 font-label text-label-lg text-light-on-primary shadow-sm transition-all duration-state-change ease-out hover:bg-light-primary-container active:scale-[0.98] disabled:cursor-not-allowed disabled:bg-light-surface-container-high disabled:text-light-on-surface-variant disabled:opacity-60 disabled:active:scale-100;
+  }
+
+  .btn-stitch-secondary {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-full bg-warm-tint px-gutter-md py-2 font-label text-label-lg text-light-secondary transition-colors duration-state-change ease-out hover:bg-light-secondary hover:text-light-on-secondary active:scale-[0.98] disabled:cursor-not-allowed disabled:bg-light-surface-container-high disabled:text-light-on-surface-variant disabled:opacity-60;
+  }
+
+  .btn-stitch-tertiary {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-full border border-light-outline-variant bg-light-surface-container-lowest px-gutter-md py-2 font-label text-label-lg text-light-primary transition-colors duration-state-change ease-out hover:bg-fresh-tint active:scale-[0.98];
+  }
+
+  .badge-stitch-success {
+    @apply inline-flex items-center gap-1.5 rounded-full bg-fresh-tint px-2.5 py-1 font-label text-label-sm text-light-primary;
+  }
+
+  .badge-stitch-warning {
+    @apply inline-flex items-center gap-1 rounded-full bg-warm-tint px-2.5 py-1 font-label text-label-sm text-light-secondary;
+  }
+
+  .badge-stitch-numeric {
+    @apply inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-light-secondary px-1.5 font-label text-label-sm text-light-on-secondary tabular-nums;
+  }
+
+  .input-stitch {
+    @apply w-full rounded-md border border-light-outline-variant bg-light-surface-container-lowest px-3.5 py-2.5 font-body text-body-md text-light-on-surface placeholder:text-light-outline transition-colors duration-state-change focus:border-light-primary focus:outline-none focus:ring-2 focus:ring-light-primary/20;
+  }
 }
 
 .no-scrollbar::-webkit-scrollbar {

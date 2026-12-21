@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { Routes, Route, NavLink, Navigate } from 'react-router-dom';
+import { Routes, Route, NavLink, Navigate, useLocation } from 'react-router-dom';
 import { User, Globe, Database, Zap } from 'lucide-react';
 import {
   INITIAL_STALLS,
@@ -24,6 +24,7 @@ import {
   upsertZoneToSupabase,
   loadLocalState,
   saveLocalState,
+  supabase,
   syncStockUpdateToSupabase,
   syncOrderStatusToSupabase,
   syncStallPatchToSupabase,
@@ -38,7 +39,10 @@ import {
 import { playOrderChime } from './services/audioService';
 import { LANGUAGES, useT } from './i18n/translations';
 import BuyerApp from './pages/BuyerApp';
+import LandingPage from './pages/LandingPage';
 import StallPage from './pages/StallPage';
+import LoginPage from './pages/LoginPage';
+import RegisterPage from './pages/RegisterPage';
 import PartnerApp from './pages/PartnerApp';
 import AdminPanel from './pages/AdminPanel';
 import AuthModal from './components/AuthModal';
@@ -57,10 +61,11 @@ function loadSafeObject(key, fallback) {
 }
 
 const STORAGE_KEYS = {
-  stalls: 'protidesk_stalls_v2',
-  orders: 'protidesk_orders_v2',
-  passes: 'protidesk_passes_v2',
-  zone: 'protidesk_zone_v2',
+  stalls: 'protidesk_stalls_v3',
+  orders: 'protidesk_orders_v3',
+  passes: 'protidesk_passes_v3',
+  zone: 'protidesk_zone_v3',
+  area: 'protidesk_user_area_v1',
   usual: 'protidesk_usual_v2',
   user: 'protidesk_user_v2',
   officePin: 'protidesk_office_pin_v2',
@@ -68,7 +73,24 @@ const STORAGE_KEYS = {
   lang: 'protidesk_lang_v2',
 };
 
+const DEFAULT_GUEST_USER = {
+  id: 'demo-buyer',
+  name: 'Guest',
+  role: 'BUYER',
+  routineMode: 'OFFICE_5DAY',
+  mode: 'LOCAL_DEMO',
+};
+
 export default function App() {
+  const location = useLocation();
+  const isLandingRoute = location.pathname === '/';
+  const isAuthRoute =
+    location.pathname === '/login' || location.pathname === '/register';
+  const isBuyerRoute =
+    location.pathname === '/marketplace' ||
+    location.pathname === '/buyer' ||
+    location.pathname.startsWith('/stall/');
+
   const [stalls, setStalls] = useState(() =>
     loadSafeArray(STORAGE_KEYS.stalls, INITIAL_STALLS)
   );
@@ -81,10 +103,20 @@ export default function App() {
   const [zone, setZone] = useState(() =>
     loadSafeObject(STORAGE_KEYS.zone, INITIAL_ZONES[0])
   );
+  const [userArea, setUserArea] = useState(() =>
+    loadLocalState(STORAGE_KEYS.area, INITIAL_ZONES[0].name)
+  );
   const [usual, setUsual] = useState(() =>
     loadLocalState(STORAGE_KEYS.usual, null)
   );
   const [user, setUser] = useState(() =>
+    loadLocalState(STORAGE_KEYS.user, DEFAULT_GUEST_USER)
+  );
+  const [officePin, setOfficePin] = useState(() =>
+    loadLocalState(STORAGE_KEYS.officePin, { lat: 12.9719, lng: 77.6412 })
+  );
+  const [gymPin, setGymPin] = useState(() =>
+    loadLocalState(STORAGE_KEYS.gymPin, { lat: 12.9728, lng: 77.6425 })
     loadSafeObject(STORAGE_KEYS.user, {
       id: 'demo-buyer',
       name: 'Guest',
@@ -123,6 +155,7 @@ export default function App() {
     () => getOfflineQueue().length
   );
   const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [ordersDrawerOpen, setOrdersDrawerOpen] = useState(false);
 
   const t = useT(lang);
 
@@ -146,6 +179,7 @@ export default function App() {
   useEffect(() => saveLocalState(STORAGE_KEYS.orders, orders), [orders]);
   useEffect(() => saveLocalState(STORAGE_KEYS.passes, passes), [passes]);
   useEffect(() => saveLocalState(STORAGE_KEYS.zone, zone), [zone]);
+  useEffect(() => saveLocalState(STORAGE_KEYS.area, userArea), [userArea]);
   useEffect(() => saveLocalState(STORAGE_KEYS.usual, usual), [usual]);
   useEffect(() => saveLocalState(STORAGE_KEYS.user, user), [user]);
   useEffect(() => saveLocalState(STORAGE_KEYS.officePin, officePin), [officePin]);
@@ -439,7 +473,7 @@ export default function App() {
       slot,
       routineType,
       customizations,
-      paymentStatus: 'PAY_AT_PICKUP', // PAY_AT_PICKUP | CLAIMED_PAID
+      paymentStatus: 'PAY_AT_PICKUP',
       status: 'PREPPING',
       twoMinsAway: false,
       createdAt: new Date().toISOString(),
@@ -515,7 +549,6 @@ export default function App() {
     });
   };
 
-  // Failure-mode fix: Ghost/No-Show order releases stock back so vendor doesn't lose money
   const handleCancelNoShowOrder = (orderId) => {
     const target = orders.find((o) => o.id === orderId);
     if (!target || target.status === 'CANCELLED' || target.status === 'PICKED_UP') return;
@@ -561,7 +594,6 @@ export default function App() {
     updateOrderInSupabase(orderId, { payment_status: 'CLAIMED_PAID' }).catch(() => {});
   };
 
-  // Step 3: Atomic 1-Tap Morning Start Wizard
   const handleMorningStart = (stallId, itemUpdates) => {
     const now = new Date().toISOString();
     setStalls((prev) =>
@@ -605,7 +637,6 @@ export default function App() {
     handlePinLocation(stallId);
   };
 
-  // Step 4: Admin Add New Stall
   const handleAddStall = (newStall) => {
     const normalized = {
       ...newStall,
@@ -626,6 +657,7 @@ export default function App() {
     setOrders(INITIAL_ORDERS);
     setPasses(INITIAL_PASSES);
     setZone(INITIAL_ZONES[0]);
+    setUserArea(INITIAL_ZONES[0].name);
     setUsual(null);
     setLiveUserLocation(null);
     pushToast({
@@ -771,7 +803,6 @@ export default function App() {
     );
 
     if (mode === 'PAUSED_RAIN') {
-      // Automatic +1 day rollover for all active Routine Passes linked to this stall
       setPasses((prev) =>
         prev.map((p) =>
           p.stallId === stallId && p.status === 'ACTIVE'
@@ -1024,11 +1055,22 @@ export default function App() {
     setUser((prev) => ({ ...prev, role }));
   };
 
+  const handleLogout = async () => {
+    if (supabase) {
+      await supabase.auth.signOut().catch(() => {});
+    }
+    setUser(DEFAULT_GUEST_USER);
+  };
+
   const handleCycleLang = () => {
     const idx = LANGUAGES.findIndex((l) => l.id === lang);
     const next = LANGUAGES[(idx + 1) % LANGUAGES.length];
     setLang(next.id);
   };
+
+  const activeOrdersCount = orders.filter(
+    (o) => o.status !== 'PICKED_UP' && o.status !== 'CANCELLED'
+  ).length;
 
   const buyerProps = {
     stalls,
@@ -1041,6 +1083,15 @@ export default function App() {
     gymPin,
     userLocation: liveUserLocation,
     lang,
+    user,
+    userArea,
+    ordersDrawerOpen,
+    onSetOrdersDrawerOpen: setOrdersDrawerOpen,
+    onCycleLang: handleCycleLang,
+    onLogout: handleLogout,
+    onUpdateZone: setZone,
+    onSaveArea: setUserArea,
+    onOpenAuthModal: () => setAuthModalOpen(true),
     onPlaceOrder: handlePlaceOrder,
     onTwoMinsAway: handleTwoMinsAway,
     onActivatePass: handleActivatePass,
@@ -1050,6 +1101,73 @@ export default function App() {
     onNotify: pushToast,
   };
 
+  // Standalone Stitch Landing Page (/)
+  if (isLandingRoute) {
+    return (
+      <Routes>
+        <Route path="/" element={<LandingPage />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    );
+  }
+
+  // Standalone Stitch Auth Routes (/login, /register)
+  if (isAuthRoute) {
+    return (
+      <Routes>
+        <Route
+          path="/login"
+          element={<LoginPage onAuthSuccess={setUser} />}
+        />
+        <Route
+          path="/register"
+          element={
+            <RegisterPage
+              onAuthSuccess={setUser}
+              onSaveArea={setUserArea}
+            />
+          }
+        />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    );
+  }
+
+  // Stitch Buyer Marketplace / User Dashboard Routes (/marketplace, /buyer, /stall/:id)
+  if (isBuyerRoute) {
+    return (
+      <>
+        <Routes>
+          <Route path="/marketplace" element={<BuyerApp {...buyerProps} />} />
+          <Route path="/buyer" element={<Navigate to="/marketplace" replace />} />
+          <Route path="/stall/:id" element={<StallPage {...buyerProps} />} />
+          <Route path="*" element={<Navigate to="/marketplace" replace />} />
+        </Routes>
+
+        <BottomNav
+          hasActiveOrder={activeOrdersCount > 0}
+          activeOrdersCount={activeOrdersCount}
+          onOpenOrders={() => setOrdersDrawerOpen(true)}
+        />
+
+        <AuthModal
+          isOpen={authModalOpen}
+          onClose={() => setAuthModalOpen(false)}
+          user={user}
+          onAuthSuccess={setUser}
+          stalls={stalls}
+          officePin={officePin}
+          gymPin={gymPin}
+          onSavePins={(off, gym) => {
+            if (off) setOfficePin(off);
+            if (gym) setGymPin(gym);
+          }}
+        />
+      </>
+    );
+  }
+
+  // Preserved Legacy Shell for Out-of-Scope Partner & Admin Routes
   const navClass = ({ isActive }) =>
     `flex-1 text-center rounded-full px-3 py-1.5 text-xs font-semibold transition sm:flex-none ${
       isActive
@@ -1116,7 +1234,7 @@ export default function App() {
           </div>
 
           <nav className="flex w-full rounded-full border border-pd-outline-variant bg-pd-surface-container p-1 sm:w-auto">
-            <NavLink to="/" end className={navClass}>
+            <NavLink to="/marketplace" className={navClass}>
               {t('buyerTab')}
             </NavLink>
             <NavLink to="/partner" className={navClass}>
@@ -1131,8 +1249,6 @@ export default function App() {
 
       <main className="mx-auto max-w-2xl px-4 pt-4">
         <Routes>
-          <Route path="/" element={<BuyerApp {...buyerProps} />} />
-          <Route path="/stall/:id" element={<StallPage {...buyerProps} />} />
           <Route
             path="/partner"
             element={
@@ -1206,11 +1322,7 @@ export default function App() {
         </div>
       </footer>
 
-      <BottomNav
-        hasActiveOrder={orders.some(
-          (o) => o.status !== 'PICKED_UP' && o.status !== 'CANCELLED'
-        )}
-      />
+      <BottomNav hasActiveOrder={activeOrdersCount > 0} />
 
       <AuthModal
         isOpen={authModalOpen}
