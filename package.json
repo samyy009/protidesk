@@ -12,6 +12,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.120.1",
     "leaflet": "^1.9.4",
     "lucide-react": "^0.460.0",

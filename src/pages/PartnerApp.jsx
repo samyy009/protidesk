@@ -21,6 +21,7 @@ import {
   Sunrise,
   Download,
   UserX,
+  IndianRupee,
 } from 'lucide-react';
 import { MENU_TEMPLATES, SEASONAL_BENCHMARKS } from '../data/mockStalls';
 import { playOrderChime, setAudioMuted, getAudioMuted } from '../services/audioService';
@@ -52,6 +53,7 @@ export default function PartnerApp({
   onToggleClearOut,
   onEmergencyClose,
   onPinLocation,
+  onMarkOrderReady,
   onMarkOrderPickedUp,
   onCancelNoShowOrder,
   onMorningStart,
@@ -135,6 +137,28 @@ export default function PartnerApp({
         : Math.max(0, (i.prepared || 0) - (i.stock || 0) - (i.walkInBuffer || 0))),
     0
   );
+  const grossSalesInr = stall.items.reduce((sum, i) => {
+    const sold =
+      typeof i.sold === 'number'
+        ? i.sold
+        : Math.max(0, (i.prepared || 0) - (i.stock || 0) - (i.walkInBuffer || 0));
+    return sum + sold * (i.price || 0);
+  }, 0);
+  const totalPrepCostInr = stall.items.reduce(
+    (sum, i) =>
+      sum +
+      (i.prepared || 0) *
+        (typeof i.unitCost === 'number' ? i.unitCost : Math.round((i.price || 0) * 0.55)),
+    0
+  );
+  const unsoldWasteLossInr = stall.items.reduce(
+    (sum, i) =>
+      sum +
+      (i.stock || 0) *
+        (typeof i.unitCost === 'number' ? i.unitCost : Math.round((i.price || 0) * 0.55)),
+    0
+  );
+  const netProfitLossInr = grossSalesInr - totalPrepCostInr;
   const totalPendingOrders = stallOrders.reduce((sum, o) => sum + (o.qty || 1), 0);
 
   const batchSummary = useMemo(() => {
@@ -689,17 +713,25 @@ export default function PartnerApp({
                   </p>
                 </div>
 
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {onMarkOrderReady && ord.status === 'PREPPING' && (
+                    <button
+                      onClick={() => onMarkOrderReady(ord.id)}
+                      className="inline-flex min-h-[38px] shrink-0 items-center gap-1 rounded-full bg-pd-primary px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-pd-primary-container active:scale-95"
+                    >
+                      Mark Ready
+                    </button>
+                  )}
                   <button
                     onClick={() => onMarkOrderPickedUp(ord.id)}
-                    className="inline-flex min-h-[38px] shrink-0 items-center gap-1 rounded-full bg-pd-secondary px-3.5 py-1.5 text-xs font-semibold text-white hover:opacity-90"
+                    className="inline-flex min-h-[38px] shrink-0 items-center gap-1 rounded-full bg-pd-secondary px-3.5 py-1.5 text-xs font-semibold text-white transition hover:opacity-90 active:scale-95"
                   >
                     <CheckCircle2 className="h-4 w-4" /> {t('markPickedUp')}
                   </button>
                   {onCancelNoShowOrder && (
                     <button
                       onClick={() => onCancelNoShowOrder(ord.id)}
-                      className="inline-flex min-h-[38px] shrink-0 items-center gap-1 rounded-full border border-pd-error/30 bg-pd-error-container px-3 py-1.5 text-[11px] font-bold text-pd-on-error-container hover:opacity-90"
+                      className="inline-flex min-h-[38px] shrink-0 items-center gap-1 rounded-full border border-pd-error/30 bg-pd-error-container px-3 py-1.5 text-[11px] font-bold text-pd-on-error-container transition hover:opacity-90 active:scale-95"
                       title="Mark buyer as no-show and return stock (+1)"
                     >
                       <UserX className="h-3.5 w-3.5" /> No-Show
@@ -745,6 +777,42 @@ export default function PartnerApp({
             <p className="font-mono text-2xl font-bold text-pd-primary tabular-nums">
               {totalRemaining}
             </p>
+          </div>
+        </div>
+
+        {/* Daily Profit / Loss & Waste Cost Breakdown */}
+        <div className="mt-3 rounded-2xl border border-pd-outline-variant bg-pd-surface-low p-3">
+          <div className="flex items-center justify-between gap-2">
+            <p className="flex items-center gap-1 text-xs font-bold text-pd-ink">
+              <IndianRupee className="h-3.5 w-3.5 text-pd-primary" /> Today&apos;s Profit / Loss
+            </p>
+            <span
+              className={`rounded-full px-2.5 py-0.5 font-mono text-xs font-bold tabular-nums ${
+                netProfitLossInr >= 0
+                  ? 'bg-pd-secondary-container text-pd-on-secondary-container'
+                  : 'bg-pd-error-container text-pd-on-error-container'
+              }`}
+            >
+              {netProfitLossInr >= 0
+                ? `+₹${netProfitLossInr} Profit`
+                : `-₹${Math.abs(netProfitLossInr)} Loss`}
+            </span>
+          </div>
+          <div className="mt-2 grid grid-cols-3 gap-2 text-center text-[11px]">
+            <div>
+              <span className="text-pd-ink-muted">Gross Sales</span>
+              <p className="font-mono font-bold text-pd-ink tabular-nums">₹{grossSalesInr}</p>
+            </div>
+            <div>
+              <span className="text-pd-ink-muted">Prep Cost</span>
+              <p className="font-mono font-bold text-pd-ink tabular-nums">₹{totalPrepCostInr}</p>
+            </div>
+            <div>
+              <span className="text-pd-ink-muted">Unsold Risk</span>
+              <p className="font-mono font-bold text-pd-error tabular-nums">
+                ₹{unsoldWasteLossInr}
+              </p>
+            </div>
           </div>
         </div>
       </div>
