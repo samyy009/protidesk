@@ -11,9 +11,9 @@ import {
   ShoppingBag,
   Store,
 } from 'lucide-react';
-import StitchBrandMark from '../components/StitchBrandMark';
-import { registerBuyerAccount } from '../services/authService';
-import { isSupabaseConfigured } from '../services/supabaseClient';
+import StitchBrandMark from '../../components/StitchBrandMark';
+import { registerBuyerAccount } from '../../services/authService';
+import { isSupabaseConfigured } from '../../services/supabaseClient';
 
 export default function RegisterPage({ onAuthSuccess, onSaveArea }) {
   const navigate = useNavigate();

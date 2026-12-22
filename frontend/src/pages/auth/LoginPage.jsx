@@ -8,13 +8,13 @@ import {
   Lock,
   User,
 } from 'lucide-react';
-import StitchBrandMark from '../components/StitchBrandMark';
+import StitchBrandMark from '../../components/StitchBrandMark';
 import {
   getRememberedIdentifier,
   loginAccount,
   requestPasswordReset,
-} from '../services/authService';
-import { isSupabaseConfigured } from '../services/supabaseClient';
+} from '../../services/authService';
+import { isSupabaseConfigured } from '../../services/supabaseClient';
 
 export default function LoginPage({ onAuthSuccess }) {
   const navigate = useNavigate();

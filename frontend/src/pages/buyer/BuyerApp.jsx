@@ -34,14 +34,14 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import StitchBrandMark from '../components/StitchBrandMark';
-import StallMap from '../components/StallMap';
-import MyOrdersDrawer from '../components/MyOrdersDrawer';
+import StitchBrandMark from '../../components/StitchBrandMark';
+import StallMap from '../../components/StallMap';
+import MyOrdersDrawer from '../../components/MyOrdersDrawer';
 import {
   CUSTOMIZATION_OPTIONS,
   INITIAL_ZONES,
   PICKUP_SLOTS,
-} from '../data/mockStalls';
+} from '../../data/mockStalls';
 import {
   FOOD_CATEGORIES,
   HERO_IMAGE,
@@ -52,10 +52,10 @@ import {
   getStallStartingPrice,
   itemMatchesCategory,
   stallMatchesCategory,
-} from '../data/foodCatalog';
-import { distanceMeters, formatDistance } from '../utils/geo';
-import { loadLocalState, saveLocalState } from '../services/supabaseClient';
-import { LANGUAGES, useT } from '../i18n/translations';
+} from '../../data/foodCatalog';
+import { distanceMeters, formatDistance } from '../../utils/geo';
+import { loadLocalState, saveLocalState } from '../../services/supabaseClient';
+import { LANGUAGES, useT } from '../../i18n/translations';
 
 const CATEGORY_ICONS = {
   Dumbbell,

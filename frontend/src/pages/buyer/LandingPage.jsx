@@ -6,8 +6,8 @@ import {
   MapPin,
   Repeat,
 } from 'lucide-react';
-import StitchBrandMark from '../components/StitchBrandMark';
-import { HERO_IMAGE } from '../data/foodCatalog';
+import StitchBrandMark from '../../components/StitchBrandMark';
+import { HERO_IMAGE } from '../../data/foodCatalog';
 
 const POPULAR_PICKS = [
   {

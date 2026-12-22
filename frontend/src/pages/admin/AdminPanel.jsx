@@ -15,12 +15,12 @@ import {
   RotateCcw,
   X,
 } from 'lucide-react';
-import StallMap from '../components/StallMap';
-import QrStandeeModal from '../components/QrStandeeModal';
-import BulkQrPrintModal from '../components/BulkQrPrintModal';
-import { evaluateDeadManSwitch, evaluateHygieneRenewal } from '../services/automationEngine';
-import { downloadCsv } from '../utils/csv';
-import { MENU_TEMPLATES } from '../data/mockStalls';
+import StallMap from '../../components/StallMap';
+import QrStandeeModal from '../../components/QrStandeeModal';
+import BulkQrPrintModal from '../../components/BulkQrPrintModal';
+import { evaluateDeadManSwitch, evaluateHygieneRenewal } from '../../services/automationEngine';
+import { downloadCsv } from '../../utils/csv';
+import { MENU_TEMPLATES } from '../../data/mockStalls';
 
 const HYGIENE_KEYS = [
   { key: 'gloves', label: 'Food-Grade Gloves' },

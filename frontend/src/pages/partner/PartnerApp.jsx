@@ -22,16 +22,16 @@ import {
   Download,
   UserX,
 } from 'lucide-react';
-import { MENU_TEMPLATES, SEASONAL_BENCHMARKS } from '../data/mockStalls';
-import { playOrderChime, setAudioMuted, getAudioMuted } from '../services/audioService';
+import { MENU_TEMPLATES, SEASONAL_BENCHMARKS } from '../../data/mockStalls';
+import { playOrderChime, setAudioMuted, getAudioMuted } from '../../services/audioService';
 import {
   evaluateClearOutSuggestion,
   evaluateHygieneRenewal,
   computeMorningPrepForecast,
-} from '../services/automationEngine';
-import { downloadCsv } from '../utils/csv';
-import { useT } from '../i18n/translations';
-import QrStandeeModal from '../components/QrStandeeModal';
+} from '../../services/automationEngine';
+import { downloadCsv } from '../../utils/csv';
+import { useT } from '../../i18n/translations';
+import QrStandeeModal from '../../components/QrStandeeModal';
 
 export default function PartnerApp({
   stalls,

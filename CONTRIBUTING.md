@@ -5,7 +5,7 @@ We follow a simple branch + Pull Request workflow so neither of us breaks `main`
 
 ## 1. Ground Rules (Locked ₹0 Stack)
 - **Zero paid APIs:** Do not add paid Google Maps APIs, paid SMS providers, or paid payment gateways.
-- **Keep it offline-friendly:** Always preserve the `localStorage` fallback when `.env` Supabase keys are empty.
+- **Keep it offline-friendly:** Always preserve the `localStorage` fallback when `frontend/.env` Supabase keys are empty.
 - **Mobile-first:** Check changes at **360px width** (no horizontal scrolling) and keep Partner buttons large for one-hand use.
 - **Secrets stay local:** Never commit `.env` or API keys (`.env` is in `.gitignore`). Share keys privately between developers.
 
@@ -14,7 +14,7 @@ Requires **Node.js >= 18**.
 
 ```bash
 git clone https://github.com/samyy009/protidesk.git
-cd protidesk
+cd protidesk/frontend
 npm install
 cp .env.example .env   # Optional: leave blank for Local Demo Mode
 npm run dev
@@ -44,12 +44,12 @@ git push -u origin feat/short-description
 Then open a Pull Request on GitHub → the other developer reviews it → run **Merge pull request** → both pull `main`.
 
 ## 4. Suggested Ownership (to avoid conflicts)
-- **Buyer App, Map, QR Standees & UI:** `src/pages/BuyerApp.jsx`, `src/pages/StallPage.jsx`, `src/components/StallMap.jsx`, `src/components/QrStandeeModal.jsx`
-- **Partner App, Admin Panel & Supabase/Services:** `src/pages/PartnerApp.jsx`, `src/pages/AdminPanel.jsx`, `supabase/schema.sql`, `src/services/*`
-- **Coordinate before editing together:** `src/App.jsx`, `src/data/mockStalls.js`, `package.json`
+- **Landing, Auth, Buyer App, Map, QR Standees & UI:** `frontend/src/pages/buyer/*`, `frontend/src/pages/auth/*`, `frontend/src/components/StallMap.jsx`, `frontend/src/components/QrStandeeModal.jsx`
+- **Partner App, Admin Panel & Supabase/Services:** `frontend/src/pages/partner/*`, `frontend/src/pages/admin/*`, `backend/supabase/*`, `frontend/src/services/*`
+- **Coordinate before editing together:** `frontend/src/App.jsx`, `frontend/src/data/mockStalls.js`, `frontend/package.json`
 
 ## 5. Before Opening a PR
-- [ ] `npm run build` passes with zero errors
-- [ ] Works with empty `.env` (`LOCAL` mode) and/or Supabase (`LIVE` mode)
+- [ ] `cd frontend && npm run build` passes with zero errors
+- [ ] Works with empty `frontend/.env` (`LOCAL` mode) and/or Supabase (`LIVE` mode)
 - [ ] No horizontal overflow at `360px` width
 - [ ] No secrets or `.env` files staged
