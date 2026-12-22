@@ -1,16 +1,12 @@
-## What Changed
-<!-- Briefly describe what this PR adds or fixes -->
+### Changes Made
+- Describe specific UI, backend, or database changes made in this branch
+- List key files or screens updated
 
-## Routes / Screens Affected
-- [ ] `/` Buyer App
-- [ ] `/stall/:id` Direct QR Stall Page
-- [ ] `/partner` Partner App
-- [ ] `/admin` Admin Panel
-- [ ] `supabase/` Database / Schema
+### Testing
+- [ ] `npm run build` passed locally with zero errors
+- [ ] Verified `npm run db:health` (if Supabase / SQL changed)
+- [ ] Checked responsive layout (`360px` mobile width) and zero console errors
+- [ ] Confirmed `.env` and secrets are NOT included
 
-## Checklist
-- [ ] `npm run build` passes with zero errors
-- [ ] Tested at mobile `360px` width (no horizontal overflow)
-- [ ] Still works in `LOCAL` mode (no `.env` required)
-- [ ] Keeps stack 100% free (₹0 — no paid APIs/gateways added)
-- [ ] No `.env` files or secrets committed
+---
+> **Team Rule:** Do **NOT** merge your own PR. Assign a reviewer (`@samyy009` for frontend PRs, `@NandeeshMN` for backend PRs) and wait for review & merge into `main`.

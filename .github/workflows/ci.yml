@@ -15,10 +15,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 20
+      - name: Setup Node.js 22
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
 
       - name: Install dependencies
@@ -29,6 +29,14 @@ jobs:
         env:
           VITE_SUPABASE_URL: ''
           VITE_SUPABASE_ANON_KEY: ''
+
+      - name: Security & Syntax Check (no .env committed)
+        run: |
+          if [ -n "$(git ls-files .env .env.local)" ]; then
+            echo "ERROR: .env secrets file was committed!"
+            exit 1
+          fi
+          node --check scripts/db-healthcheck.mjs
 
       - name: Verify PWA and SPA routing files in dist
         run: |

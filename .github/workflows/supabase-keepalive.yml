@@ -1,0 +1,34 @@
+name: Supabase Free-Tier Keep-Alive & DB Health
+
+on:
+  schedule:
+    # Runs every 3 days at 03:00 UTC (08:30 IST) so Supabase never pauses after 7 idle days
+    - cron: '0 3 */3 * *'
+    # Daily morning check at 01:00 UTC (06:30 IST) right before stalls open
+    - cron: '0 1 * * *'
+  workflow_dispatch:
+
+jobs:
+  keepalive:
+    name: Ping Supabase PostgreSQL & Verify Health
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run ProtiDesk DB Health & Keep-Alive Ping
+        run: node scripts/db-healthcheck.mjs
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+          REQUIRE_SUPABASE_SECRETS: 'false'
