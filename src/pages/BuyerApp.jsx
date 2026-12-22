@@ -33,15 +33,6 @@ import {
   Utensils,
   X,
   Zap,
-  ArrowRight,
-  ExternalLink,
-  Smartphone,
-  Flame,
-  MessageCircle,
-  Dumbbell,
-  Briefcase,
-  LocateFixed,
-  Award,
 } from 'lucide-react';
 import StitchBrandMark from '../components/StitchBrandMark';
 import StallMap from '../components/StallMap';
@@ -94,15 +85,11 @@ export default function BuyerApp({
   onUpdateZone,
   onSaveArea,
   onOpenAuthModal,
-  userLocation = null,
-  lang,
   onPlaceOrder,
   onTwoMinsAway,
   onActivatePass,
   onSaveUsual,
   onClaimOrderPaid,
-  onRequestLiveLocation,
-  onNotify,
   focusStallId = null,
 }) {
   const t = useT(lang);
@@ -470,43 +457,6 @@ export default function BuyerApp({
 
   const focusedStall = focusStallId ? visibleStalls[0] : null;
 
-  const openStallCount = stalls.filter(
-    (s) =>
-      s.approvalStatus !== 'SUSPENDED' &&
-      s.isOpen &&
-      s.rainMode !== 'PAUSED_RAIN' &&
-      !s.emergencyClosed
-  ).length;
-
-  const distanceOrigin = userLocation || officePin;
-
-  const handleSimulateRushOrder = () => {
-    const openStall =
-      stalls.find(
-        (s) =>
-          s.approvalStatus !== 'SUSPENDED' &&
-          s.isOpen &&
-          s.rainMode !== 'PAUSED_RAIN' &&
-          !s.emergencyClosed &&
-          s.items.some((i) => i.stock > 0)
-      ) || null;
-    if (!openStall) {
-      onNotify?.({
-        type: 'warning',
-        title: 'No Open Stalls Available',
-        message: 'Open a stall in Partner App or Reset Demo Data in Admin Panel.',
-      });
-      return;
-    }
-    const item = openStall.items.find((i) => i.stock > 0);
-    const slot = getNextOpenSlot(openStall) || '08:30 AM';
-    const price = openStall.clearOutActive ? Math.round(item.price * 0.75) : item.price;
-    const created = onPlaceOrder(openStall.id, item, routine, ['No Salt'], slot, price);
-    if (created) {
-      setUpiOrder({ order: created, stall: openStall, amount: price });
-    }
-  };
-
   return (
     <div className="flex min-h-screen flex-col bg-light-surface pb-20 text-light-on-surface md:pb-0">
       {/* Sticky Top Header (Stitch Buyer Marketplace) */}
@@ -515,72 +465,6 @@ export default function BuyerApp({
           {/* Left: Brand + Location Pill */}
           <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3 md:flex-none">
             <StitchBrandMark to="/marketplace" showSubtitle={false} />
-    <div className="space-y-5">
-      {/* Attention-Grabbing Dual Audience Hero: Gym Members & Office Workers */}
-      {!focusStallId && (
-        <section className="relative overflow-hidden rounded-3xl border border-pd-primary/25 bg-gradient-to-br from-pd-primary via-pd-primary-container to-pd-primary p-4 text-pd-on-primary shadow-md">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-pd-secondary-container px-2.5 py-0.5 text-[10px] font-extrabold text-pd-on-secondary-container">
-                <span className="h-2 w-2 animate-pulse rounded-full bg-pd-secondary" />
-                {openStallCount} LIVE STALLS NOW
-              </span>
-              <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-semibold">
-                <Briefcase className="h-3 w-3" /> 5-Day Office
-              </span>
-              <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-semibold">
-                <Dumbbell className="h-3 w-3" /> 6-Day Gym
-              </span>
-            </div>
-
-            {onRequestLiveLocation && (
-              <button
-                type="button"
-                onClick={onRequestLiveLocation}
-                className="inline-flex items-center gap-1 rounded-full bg-white/20 px-3 py-1 text-[11px] font-bold text-white transition hover:-translate-y-0.5 hover:bg-white/30 active:scale-95"
-              >
-                <LocateFixed className="h-3.5 w-3.5" />
-                {userLocation ? 'Live GPS On' : 'Use Live GPS'}
-              </button>
-            )}
-          </div>
-
-          <h2 className="mt-3 font-headline text-xl font-extrabold leading-tight sm:text-2xl">
-            10-Sec Morning Protein &amp; Clean Fuel — Outside Your Gate.
-          </h2>
-          <p className="mt-1 text-xs text-pd-on-primary-container">
-            Skip ₹45 delivery fees &amp; late office cuts. Grab ₹50–₹180 fresh sprout bowls,
-            boiled eggs &amp; overnight oats directly from verified street carts.
-          </p>
-
-          <div className="mt-3.5 flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={handleSimulateRushOrder}
-              className="inline-flex items-center gap-1.5 rounded-full bg-pd-surface-lowest px-4 py-2 text-xs font-extrabold text-pd-primary shadow-sm transition hover:-translate-y-0.5 hover:bg-pd-surface-low active:scale-95"
-            >
-              <Zap className="h-3.5 w-3.5 fill-current" /> Try 1-Tap Order Flow
-            </button>
-            <a
-              href="#section-stalls"
-              className="inline-flex items-center gap-1 rounded-full border border-white/40 bg-white/10 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-white/20"
-            >
-              Explore Map <ArrowRight className="h-3.5 w-3.5" />
-            </a>
-          </div>
-        </section>
-      )}
-
-      {/* Rain Alert Banner */}
-      {weather?.isRaining && (
-        <div className="flex items-start gap-2.5 rounded-2xl border border-pd-warning/40 bg-amber-50 p-3.5 text-amber-950">
-          <CloudRain className="mt-0.5 h-5 w-5 shrink-0 text-pd-warning" />
-          <div className="min-w-0">
-            <p className="text-xs font-bold">{t('rainAlertTitle')}</p>
-            <p className="text-xs leading-snug opacity-90">{t('rainAlertBody')}</p>
-          </div>
-        </div>
-      )}
 
             <div className="relative min-w-0 flex-1 sm:flex-none">
               <button
@@ -786,44 +670,6 @@ export default function BuyerApp({
               )}
             </div>
           </div>
-          <p className="mt-2.5 text-[11px] opacity-85">
-            ₹0 platform fee · Pay directly via vendor UPI QR/ID at pickup.
-          </p>
-
-          {/* Swiggy-style 4-Step Live Order Timeline */}
-          {!activeOrderStall?.emergencyClosed && (
-            <div className="mt-3 grid grid-cols-4 gap-1.5 rounded-2xl bg-white/15 p-2.5 text-center text-[10px] font-bold">
-              {[
-                { key: 'PLACED', label: 'Placed', done: true },
-                {
-                  key: 'PREPPING',
-                  label: 'Prepping',
-                  done: ['PREPPING', 'READY', 'PICKED_UP'].includes(activeOrder.status),
-                },
-                {
-                  key: 'READY',
-                  label: 'Ready',
-                  done: ['READY', 'PICKED_UP'].includes(activeOrder.status),
-                },
-                {
-                  key: 'PICKED_UP',
-                  label: 'Handed Off',
-                  done: activeOrder.status === 'PICKED_UP',
-                },
-              ].map((step) => (
-                <div key={step.key} className="flex flex-col items-center gap-1">
-                  <span
-                    className={`h-2 w-full rounded-full transition-all ${
-                      step.done ? 'bg-pd-secondary-container' : 'bg-white/25'
-                    }`}
-                  />
-                  <span className={step.done ? 'text-white' : 'text-white/60'}>
-                    {step.label}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
         </div>
       </header>
 
@@ -1083,75 +929,6 @@ export default function BuyerApp({
                           );
                         })}
                       </div>
-      {/* Free OpenStreetMap 500m Zone Map */}
-      <section id="section-stalls" className="scroll-mt-24">
-        {!focusStallId && (
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="font-headline text-base font-bold text-pd-ink">
-                {zone?.name || t('healthyStallsNear')}
-              </h2>
-              <span className="font-mono text-[11px] font-semibold text-pd-secondary tabular-nums">
-                {zone?.radiusMeters || 500}m geofence ·{' '}
-                {userLocation ? 'Centered on Your Live GPS' : 'Centered on Zone'}
-              </span>
-            </div>
-            {onRequestLiveLocation && (
-              <button
-                type="button"
-                onClick={onRequestLiveLocation}
-                className="inline-flex items-center gap-1 rounded-full border border-pd-outline-variant bg-pd-surface-lowest px-3 py-1.5 text-xs font-semibold text-pd-primary transition hover:-translate-y-0.5 hover:bg-pd-surface-low hover:shadow-sm active:scale-95"
-              >
-                <LocateFixed className="h-3.5 w-3.5" />
-                {userLocation ? 'Refresh Live GPS' : 'Pin My Live Spot'}
-              </button>
-            )}
-          </div>
-        )}
-        <StallMap
-          stalls={visibleStalls}
-          zone={zone}
-          officePin={officePin}
-          gymPin={gymPin}
-          userLocation={userLocation}
-          onSelectStall={setSelectedStallId}
-        />
-      </section>
-
-      {/* Stall Cards */}
-      <div className="space-y-4">
-        {visibleStalls.map((stall) => {
-          const isPaused =
-            !stall.isOpen || stall.rainMode === 'PAUSED_RAIN' || stall.emergencyClosed;
-          const cap = stall.slotCapacity || 15;
-          const dist = distanceOrigin
-            ? distanceMeters(distanceOrigin.lat, distanceOrigin.lng, stall.lat, stall.lng)
-            : null;
-          const walkMins = dist !== null ? Math.max(1, Math.round(dist / 80)) : null;
-          const hygieneScore = Object.values(stall.hygieneChecks || {}).filter(Boolean).length;
-
-          return (
-            <article
-              key={stall.id}
-              className={`rounded-2xl border bg-pd-surface-lowest p-4 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md ${
-                selectedStallId === stall.id
-                  ? 'border-pd-primary ring-2 ring-pd-primary/20'
-                  : 'border-pd-outline-variant'
-              }`}
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <h3 className="font-headline text-lg font-bold text-pd-ink">
-                      {stall.name}
-                    </h3>
-                    {stall.verifiedClean && (
-                      <span
-                        title="Gloves, Covered Prep, Clean Pack & FSSAI audited"
-                        className="inline-flex items-center gap-1 rounded-full bg-pd-secondary-container px-2.5 py-0.5 text-[11px] font-semibold text-pd-on-secondary-container"
-                      >
-                        <ShieldCheck className="h-3.5 w-3.5" /> {t('verifiedClean')} ({hygieneScore}/4)
-                      </span>
                     )}
                   </div>
                 </>
@@ -1662,64 +1439,12 @@ export default function BuyerApp({
                           <div className="mt-3 flex flex-wrap items-center justify-between gap-1 font-body text-body-sm text-light-on-surface-variant">
                             <span className="truncate">
                               {linkedStall?.name || existing.stallName} · {existing.slot}
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span
-                              title={item.dietType === 'EGG' ? 'Contains Egg' : 'Pure Veg'}
-                              className={`inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-sm border ${
-                                item.dietType === 'EGG'
-                                  ? 'border-amber-600'
-                                  : 'border-pd-secondary'
-                              }`}
-                            >
-                              <span
-                                className={`h-1.5 w-1.5 rounded-full ${
-                                  item.dietType === 'EGG' ? 'bg-amber-600' : 'bg-pd-secondary'
-                                }`}
-                              />
-                            </span>
-                            <p className="text-sm font-semibold text-pd-ink">{item.name}</p>
-                            {item.bestseller && (
-                              <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-900">
-                                <Award className="h-2.5 w-2.5" /> Bestseller
-                              </span>
-                            )}
-                          </div>
-                          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-pd-ink-muted">
-                            <span className="font-mono font-bold text-pd-ink tabular-nums">
-                              ₹{finalPrice}
                             </span>
                             {existing.rolloverDaysAdded > 0 && (
                               <span className="badge-stitch-warning">
                                 +{existing.rolloverDaysAdded} rain rollover
                               </span>
                             )}
-                            <span>· {item.tag}</span>
-                            {item.prepMins && (
-                              <span className="font-semibold text-pd-primary">
-                                · ⚡ Ready in {item.prepMins}m
-                              </span>
-                            )}
-                            {item.proteinGrams && (
-                              <span className="font-mono font-semibold text-pd-ink tabular-nums">
-                                · {item.proteinGrams}g protein
-                              </span>
-                            )}
-                            <span
-                              className={`font-semibold tabular-nums ${
-                                item.stock === 0
-                                  ? 'text-pd-error'
-                                  : item.stock <= 5
-                                  ? 'text-pd-primary'
-                                  : 'text-pd-secondary'
-                              }`}
-                            >
-                              ·{' '}
-                              {item.stock > 0
-                                ? `${item.stock} trays ${t('left')}${
-                                    item.stock <= 5 ? ' · Selling fast!' : ''
-                                  }`
-                                : t('soldOut')}
-                            </span>
                           </div>
                         ) : (
                           <button
@@ -1787,9 +1512,6 @@ export default function BuyerApp({
                               ? 'bg-light-primary text-light-on-primary'
                               : 'bg-light-surface-container-low text-light-on-surface-variant hover:bg-fresh-tint'
                           }`}
-                          disabled={item.stock <= 0}
-                          onClick={() => openCustomizer(stall, item)}
-                          className="min-h-[38px] shrink-0 rounded-full bg-pd-primary px-4 py-1.5 font-mono text-xs font-semibold text-pd-on-primary transition-all hover:-translate-y-0.5 hover:bg-pd-primary-container hover:shadow-sm active:scale-95 disabled:translate-y-0 disabled:bg-pd-surface-high disabled:text-pd-outline disabled:shadow-none"
                         >
                           {g}g
                         </button>

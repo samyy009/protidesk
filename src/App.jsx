@@ -110,20 +110,7 @@ export default function App() {
     loadLocalState(STORAGE_KEYS.usual, null)
   );
   const [user, setUser] = useState(() =>
-    loadLocalState(STORAGE_KEYS.user, DEFAULT_GUEST_USER)
-  );
-  const [officePin, setOfficePin] = useState(() =>
-    loadLocalState(STORAGE_KEYS.officePin, { lat: 12.9719, lng: 77.6412 })
-  );
-  const [gymPin, setGymPin] = useState(() =>
-    loadLocalState(STORAGE_KEYS.gymPin, { lat: 12.9728, lng: 77.6425 })
-    loadSafeObject(STORAGE_KEYS.user, {
-      id: 'demo-buyer',
-      name: 'Guest',
-      role: 'BUYER',
-      routineMode: 'OFFICE_5DAY',
-      mode: 'LOCAL_DEMO',
-    })
+    loadSafeObject(STORAGE_KEYS.user, DEFAULT_GUEST_USER)
   );
   const [officePin, setOfficePin] = useState(() =>
     loadSafeObject(STORAGE_KEYS.officePin, { lat: 12.9356, lng: 77.6248 })
