@@ -37,6 +37,9 @@ jobs:
             exit 1
           fi
           node --check scripts/db-healthcheck.mjs
+          node --check scripts/verify-schema.mjs
+          node scripts/verify-schema.mjs
+          for f in src/services/*.js; do node --check "$f"; done
 
       - name: Verify PWA and SPA routing files in dist
         run: |

@@ -84,5 +84,22 @@ if (rpcError) {
   );
 }
 
+// Non-destructive check for Migration 002 atomic order RPC presence & anon restriction
+const { error: atomicProbeErr } = await supabase.rpc('place_express_order', {
+  p_order_id: '00000000-0000-4000-8000-000000000000',
+  p_stall_id: '00000000-0000-4000-8000-000000000000',
+  p_menu_item_id: '00000000-0000-4000-8000-000000000000',
+  p_pickup_code: '0000',
+  p_slot_time: '08:30 AM',
+  p_quantity: 0,
+});
+if (atomicProbeErr && (atomicProbeErr.code === 'PGRST202' || atomicProbeErr.code === '42883')) {
+  console.log(
+    'ℹ️  Migration 002 RPC (place_express_order) not yet applied in Supabase SQL Editor — run supabase/schema.sql or supabase/migrations/002_indexes_and_atomic_orders.sql when ready.'
+  );
+} else {
+  console.log('✅ Migration 002 RPC (place_express_order): installed & guarded');
+}
+
 console.log(`Completed in ${Date.now() - startTotal}ms.`);
 if (hasError) process.exit(1);

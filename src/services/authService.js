@@ -1,7 +1,34 @@
-import { isSupabaseConfigured, supabase, loadLocalState, saveLocalState } from './supabaseClient';
+import {
+  isSupabaseConfigured,
+  supabase,
+  upsertAppUserProfile,
+  loadLocalState,
+  saveLocalState,
+} from './supabaseClient';
 
 const ACCOUNTS_KEY = 'protidesk_buyer_accounts_v1';
 const REMEMBER_KEY = 'protidesk_remember_identifier_v1';
+
+async function hashLocalSecret(secret = '') {
+  if (!secret) return '';
+  if (typeof crypto !== 'undefined' && crypto.subtle && typeof TextEncoder !== 'undefined') {
+    const encoded = new TextEncoder().encode(`protidesk:${secret}`);
+    const digest = await crypto.subtle.digest('SHA-256', encoded);
+    const hex = Array.from(new Uint8Array(digest))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+    return `sha256:${hex}`;
+  }
+  return secret;
+}
+
+async function verifyLocalSecret(stored, candidate = '') {
+  if (!stored) return true;
+  if (stored.startsWith('sha256:')) {
+    return (await hashLocalSecret(candidate)) === stored;
+  }
+  return stored === candidate;
+}
 
 /**
  * Normalize mobile number or email for consistent matching.
@@ -51,6 +78,10 @@ export async function registerBuyerAccount({
     });
     if (error) throw error;
 
+    if (data.user && data.session) {
+      await upsertAppUserProfile(data.user, 'BUYER', 'OFFICE_5DAY').catch(() => {});
+    }
+
     const sessionUser = {
       id: data.user?.id || `sb-${Date.now()}`,
       name: cleanName,
@@ -95,13 +126,14 @@ export async function registerBuyerAccount({
     throw new Error('An account with this mobile number or email already exists. Please log in instead.');
   }
 
+  const passwordHash = await hashLocalSecret(password);
   const newAccount = {
     id: `buyer-${Date.now()}`,
     name: cleanName,
     phone: cleanPhone,
     email: cleanEmail,
     area: cleanArea,
-    password,
+    password: passwordHash,
     role: 'BUYER',
     routineMode: 'OFFICE_5DAY',
     mode: 'LOCAL_ACCOUNT',
@@ -167,7 +199,7 @@ export async function loginAccount({ identifier, password, rememberMe = true }) 
     throw new Error('No account found with that mobile number or email. Please create an account first.');
   }
 
-  if (matched.password && matched.password !== password) {
+  if (matched.password && !(await verifyLocalSecret(matched.password, password))) {
     throw new Error('Incorrect password. Please check and try again.');
   }
 
@@ -184,9 +216,12 @@ export async function requestPasswordReset(identifier) {
     throw new Error('Enter your registered email address first.');
   }
   if (isSupabaseConfigured && supabase && cleanId.includes('@')) {
-    const { error } = await supabase.auth.resetPasswordForEmail(cleanId.toLowerCase(), {
-      redirectTo: `${window.location.origin}/login`,
-    });
+    const redirectTo =
+      typeof window !== 'undefined' ? `${window.location.origin}/login` : undefined;
+    const { error } = await supabase.auth.resetPasswordForEmail(
+      cleanId.toLowerCase(),
+      redirectTo ? { redirectTo } : undefined
+    );
     if (error) throw error;
     return 'Password reset link sent to your email inbox.';
   }
