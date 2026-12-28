@@ -111,7 +111,74 @@ try {
   assert.equal(flushRes.synced, 1);
   assert.equal(flushRes.remaining.length, 1);
   assert.equal(flushRes.remaining[0].type, 'ORDER_PICKED_UP');
-  console.log('✅ offlineSync queue resilience tests passed');
+
+  // Issue #2 regression (@Lz020316): enqueue B while A is pending, resolve A -> [B] remains
+  offline.clearOfflineQueue();
+  offline.enqueueOfflineAction({ type: 'ORDER_PICKED_UP', orderId: 'ord-A' });
+  let releaseA;
+  const pendingFlushSuccess = offline.flushOfflineQueue(
+    () =>
+      new Promise((resolve) => {
+        releaseA = resolve;
+      })
+  );
+  offline.enqueueOfflineAction({ type: 'STOCK_UPDATE', itemId: 'item-1', nextStock: 4 });
+  releaseA();
+  const midResSuccess = await pendingFlushSuccess;
+  assert.equal(midResSuccess.synced, 1);
+  assert.equal(midResSuccess.remaining.length, 1);
+  assert.equal(midResSuccess.remaining[0].nextStock, 4);
+  assert.equal(offline.getOfflineQueue().length, 1);
+  assert.equal(offline.getOfflineQueue()[0].nextStock, 4);
+
+  // Issue #2 regression (@Lz020316): enqueue B while A is pending, reject A -> [A, B] remain
+  offline.clearOfflineQueue();
+  offline.enqueueOfflineAction({ type: 'ORDER_PICKED_UP', orderId: 'ord-A2' });
+  let rejectA;
+  const pendingFlushFail = offline.flushOfflineQueue(
+    () =>
+      new Promise((_, reject) => {
+        rejectA = reject;
+      })
+  );
+  offline.enqueueOfflineAction({ type: 'STOCK_UPDATE', itemId: 'item-1', nextStock: 4 });
+  rejectA(new Error('Network timeout'));
+  const midResFail = await pendingFlushFail;
+  assert.equal(midResFail.synced, 0);
+  assert.equal(midResFail.remaining.length, 2);
+  assert.equal(offline.getOfflineQueue().length, 2);
+  assert.equal(offline.getOfflineQueue()[1].nextStock, 4);
+
+  const replayed = [];
+  const replayRes = await offline.flushOfflineQueue(async (item) => {
+    replayed.push(item.orderId || item.itemId);
+  });
+  assert.equal(replayRes.synced, 2);
+  assert.deepEqual(replayed, ['ord-A2', 'item-1']);
+  assert.equal(offline.getOfflineQueue().length, 0);
+
+  // Concurrent flush guard (e.g., window.online + manual Retry at same time)
+  offline.clearOfflineQueue();
+  offline.enqueueOfflineAction({ type: 'STOCK_UPDATE', itemId: 'item-1', nextStock: 7 });
+  let execCalls = 0;
+  let releaseShared;
+  const p1 = offline.flushOfflineQueue(
+    () =>
+      new Promise((resolve) => {
+        execCalls += 1;
+        releaseShared = resolve;
+      })
+  );
+  const p2 = offline.flushOfflineQueue(async () => {
+    execCalls += 1;
+  });
+  releaseShared();
+  const [r1, r2] = await Promise.all([p1, p2]);
+  assert.equal(execCalls, 1);
+  assert.deepEqual(r1, r2);
+  assert.equal(r1.synced, 1);
+  assert.equal(offline.getOfflineQueue().length, 0);
+  console.log('✅ offlineSync queue resilience & mid-flush regression tests passed');
 
   // 3. automationEngine: Clear-Out, Dead-Man's Switch, Hygiene Renewal & Prep Forecast
   const now = new Date(2026, 11, 28, 10, 0, 0);
