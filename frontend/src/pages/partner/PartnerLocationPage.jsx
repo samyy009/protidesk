@@ -2,11 +2,15 @@ import React, { useEffect, useState } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import { MapPin, Navigation } from 'lucide-react';
 import StallMap from '../../components/StallMap';
+import PendingChangesBanner from '../../components/dashboard/PendingChangesBanner';
 import { DataStateNotice } from '../../components/dashboard/DataStateNotice';
-import { updatePartnerStall } from '../../services/dashboardService';
+import {
+  submitPartnerChangeRequest,
+  updatePartnerStall,
+} from '../../services/dashboardService';
 
 export default function PartnerLocationPage() {
-  const { stall, setStall, setHeaderActions } = useOutletContext();
+  const { partnerUser, stall, setStall, bundle, setBundle, setHeaderActions } = useOutletContext();
   const [landmark, setLandmark] = useState(stall.landmark || '');
   const [morningOpen, setMorningOpen] = useState(stall.morning_open_time || stall.scheduled_open_time || '07:00 AM');
   const [morningClose, setMorningClose] = useState(stall.closing_time || '11:30 AM');
@@ -63,18 +67,31 @@ export default function PartnerLocationPage() {
         const lat = Number(pos.coords.latitude.toFixed(5));
         const lng = Number(pos.coords.longitude.toFixed(5));
         try {
-          const updated = await updatePartnerStall(stall.id, {
-            location: `SRID=4326;POINT(${lng} ${lat})`,
-            last_checkin_at: new Date().toISOString(),
+          const req = await submitPartnerChangeRequest({
+            stallId: stall.id,
+            vendorId: partnerUser?.id || stall.vendor_id,
+            entityType: 'STALL_LOCATION',
+            targetId: stall.id,
+            title: `Update live GPS pin (${lat.toFixed(4)}° N, ${lng.toFixed(4)}° E)`,
+            currentSnapshot: {
+              lat: Number(stall.lat) || 12.9719,
+              lng: Number(stall.lng) || 77.6412,
+            },
+            proposedPayload: { lat, lng },
           });
-          setStall(updated);
-          setMsg(`Live GPS pin updated to ${lat}° N, ${lng}° E.`);
+          setBundle((prev) => ({
+            ...prev,
+            changeRequests: [req, ...(prev.changeRequests || [])],
+          }));
+          setMsg(
+            `GPS relocation request (${lat}° N, ${lng}° E) sent to Admin. Map pin updates once Admin approves.`
+          );
         } catch (err) {
-          setErrorMsg(err.message || 'Could not save GPS pin.');
+          setErrorMsg(err.message || 'Could not submit GPS update request.');
         }
       },
       () => {
-        setErrorMsg('Location permission denied. Allow GPS access in your browser to update your live pin.');
+        setErrorMsg('Location permission denied. Allow GPS access in your browser to submit a live pin change.');
       }
     );
   };
@@ -85,17 +102,35 @@ export default function PartnerLocationPage() {
     setMsg('');
     setErrorMsg('');
     try {
-      const updated = await updatePartnerStall(stall.id, {
+      const proposed = {
         landmark: landmark.trim(),
         morning_open_time: morningOpen.trim(),
         closing_time: morningClose.trim(),
         evening_open_time: eveningOpen.trim(),
         evening_closing_time: eveningClose.trim(),
+      };
+      const req = await submitPartnerChangeRequest({
+        stallId: stall.id,
+        vendorId: partnerUser?.id || stall.vendor_id,
+        entityType: 'STALL_LOCATION',
+        targetId: stall.id,
+        title: `Update landmark & timings (${proposed.landmark || stall.name})`,
+        currentSnapshot: {
+          landmark: stall.landmark || '',
+          morning_open_time: stall.morning_open_time || stall.scheduled_open_time || '07:00 AM',
+          closing_time: stall.closing_time || '11:30 AM',
+          evening_open_time: stall.evening_open_time || '04:30 PM',
+          evening_closing_time: stall.evening_closing_time || '09:30 PM',
+        },
+        proposedPayload: proposed,
       });
-      setStall(updated);
-      setMsg('Stall location and operating hours saved.');
+      setBundle((prev) => ({
+        ...prev,
+        changeRequests: [req, ...(prev.changeRequests || [])],
+      }));
+      setMsg('Location and operating hours request sent to Admin for approval.');
     } catch (err) {
-      setErrorMsg(err.message || 'Could not save location details.');
+      setErrorMsg(err.message || 'Could not submit location change request.');
     } finally {
       setSaving(false);
     }
@@ -107,7 +142,12 @@ export default function PartnerLocationPage() {
   return (
     <>
       {errorMsg && <DataStateNotice type="error" title="Location update failed" description={errorMsg} />}
-      {msg && <DataStateNotice type="info" title="Saved" description={msg} />}
+      {msg && <DataStateNotice type="info" title="Submitted for Admin approval" description={msg} />}
+      <PendingChangesBanner
+        requests={bundle?.changeRequests}
+        entityTypes={['STALL_LOCATION']}
+        heading="Location & timing updates awaiting Admin approval"
+      />
 
       <div className="grid grid-cols-1 gap-gutter-lg lg:grid-cols-12">
         {/* Map Preview */}
@@ -161,7 +201,7 @@ export default function PartnerLocationPage() {
                 />
               </div>
               <button type="submit" disabled={saving} className="btn-stitch-primary">
-                {saving ? 'Saving...' : 'Save Location & Hours'}
+                {saving ? 'Submitting...' : 'Request Location & Hours Change'}
               </button>
             </form>
           </div>

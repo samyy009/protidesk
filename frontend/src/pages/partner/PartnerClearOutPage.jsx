@@ -1,20 +1,20 @@
 import React, { useEffect, useState } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import { Plus, Tag, Trash2, X } from 'lucide-react';
+import PendingChangesBanner from '../../components/dashboard/PendingChangesBanner';
 import {
   DataStateNotice,
   EmptyStateCard,
 } from '../../components/dashboard/DataStateNotice';
 import {
-  createClearOutOffer,
-  deleteClearOutOffer,
   formatINR,
-  updateClearOutOffer,
+  submitPartnerChangeRequest,
 } from '../../services/dashboardService';
 
 export default function PartnerClearOutPage() {
-  const { stall, bundle, setBundle, setHeaderActions } = useOutletContext();
+  const { partnerUser, stall, bundle, setBundle, setHeaderActions } = useOutletContext();
   const [showCreate, setShowCreate] = useState(false);
+  const [infoMsg, setInfoMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({
@@ -73,11 +73,28 @@ export default function PartnerClearOutPage() {
     e.preventDefault();
     setSaving(true);
     setErrorMsg('');
+    setInfoMsg('');
     try {
-      const created = await createClearOutOffer(stall.id, form);
+      const original = Math.max(1, Number(form.original_price_inr) || 0);
+      const discounted = Math.max(1, Number(form.discount_price_inr) || 0);
+      const proposed = {
+        menu_item_id: form.menu_item_id || null,
+        item_name: form.item_name.trim(),
+        original_price_inr: original,
+        discount_price_inr: discounted,
+        remaining_qty: Math.max(1, Number(form.remaining_qty) || 5),
+      };
+      const req = await submitPartnerChangeRequest({
+        stallId: stall.id,
+        vendorId: partnerUser?.id || stall.vendor_id,
+        entityType: 'CLEAR_OUT_ADD',
+        title: `Clear-Out deal "${proposed.item_name}" (₹${original} → ₹${discounted})`,
+        currentSnapshot: {},
+        proposedPayload: proposed,
+      });
       setBundle((prev) => ({
         ...prev,
-        clearOutOffers: [created, ...prev.clearOutOffers],
+        changeRequests: [req, ...(prev.changeRequests || [])],
       }));
       setShowCreate(false);
       setForm({
@@ -87,8 +104,9 @@ export default function PartnerClearOutPage() {
         discount_price_inr: '',
         remaining_qty: '5',
       });
+      setInfoMsg(`Clear-Out deal "${proposed.item_name}" sent to Admin for approval.`);
     } catch (err) {
-      setErrorMsg(err.message || 'Could not create clear-out offer.');
+      setErrorMsg(err.message || 'Could not submit clear-out offer request.');
     } finally {
       setSaving(false);
     }
@@ -96,29 +114,48 @@ export default function PartnerClearOutPage() {
 
   const handleToggle = async (offer) => {
     setErrorMsg('');
+    setInfoMsg('');
     try {
-      const updated = await updateClearOutOffer(offer.id, { is_active: !offer.is_active });
+      const nextActive = !offer.is_active;
+      const req = await submitPartnerChangeRequest({
+        stallId: stall.id,
+        vendorId: partnerUser?.id || stall.vendor_id,
+        entityType: 'CLEAR_OUT_TOGGLE',
+        targetId: offer.id,
+        title: `${nextActive ? 'Activate' : 'Pause'} Clear-Out "${offer.item_name}"`,
+        currentSnapshot: { item_name: offer.item_name, is_active: Boolean(offer.is_active) },
+        proposedPayload: { is_active: nextActive },
+      });
       setBundle((prev) => ({
         ...prev,
-        clearOutOffers: prev.clearOutOffers.map((o) =>
-          o.id === offer.id ? { ...o, ...updated } : o
-        ),
+        changeRequests: [req, ...(prev.changeRequests || [])],
       }));
+      setInfoMsg(`Request to ${nextActive ? 'activate' : 'pause'} "${offer.item_name}" sent to Admin.`);
     } catch (err) {
-      setErrorMsg(err.message || 'Could not update offer status.');
+      setErrorMsg(err.message || 'Could not submit offer toggle request.');
     }
   };
 
   const handleDelete = async (offer) => {
     setErrorMsg('');
+    setInfoMsg('');
     try {
-      await deleteClearOutOffer(offer.id);
+      const req = await submitPartnerChangeRequest({
+        stallId: stall.id,
+        vendorId: partnerUser?.id || stall.vendor_id,
+        entityType: 'CLEAR_OUT_DELETE',
+        targetId: offer.id,
+        title: `Remove Clear-Out deal "${offer.item_name}"`,
+        currentSnapshot: { item_name: offer.item_name, discount_price_inr: offer.discount_price_inr },
+        proposedPayload: { delete: true, item_name: offer.item_name },
+      });
       setBundle((prev) => ({
         ...prev,
-        clearOutOffers: prev.clearOutOffers.filter((o) => o.id !== offer.id),
+        changeRequests: [req, ...(prev.changeRequests || [])],
       }));
+      setInfoMsg(`Removal request for "${offer.item_name}" sent to Admin.`);
     } catch (err) {
-      setErrorMsg(err.message || 'Could not remove offer.');
+      setErrorMsg(err.message || 'Could not submit removal request.');
     }
   };
 
@@ -133,6 +170,12 @@ export default function PartnerClearOutPage() {
       )}
 
       {errorMsg && <DataStateNotice type="error" title="Error" description={errorMsg} />}
+      {infoMsg && <DataStateNotice type="info" title="Sent for Admin approval" description={infoMsg} />}
+      <PendingChangesBanner
+        requests={bundle.changeRequests}
+        entityTypes={['CLEAR_OUT_ADD', 'CLEAR_OUT_TOGGLE', 'CLEAR_OUT_DELETE']}
+        heading="Clear-out deal edits awaiting Admin approval"
+      />
 
       {/* Summary KPIs */}
       <section aria-label="Clear-out impact" className="grid grid-cols-1 gap-gutter-md sm:grid-cols-3">
@@ -236,7 +279,7 @@ export default function PartnerClearOutPage() {
                 disabled={saving || bundle.clearOutMissing}
                 className="flex-1 rounded-full bg-light-primary px-4 py-2.5 font-label text-label-md text-light-on-primary hover:opacity-90 disabled:opacity-50"
               >
-                {saving ? 'Saving...' : 'Publish'}
+                {saving ? 'Submitting...' : 'Request Publish'}
               </button>
             </div>
           </form>

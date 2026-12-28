@@ -45,6 +45,7 @@ import RegisterPage from './pages/auth/RegisterPage';
 import AdminLayout from './pages/admin/AdminLayout';
 import AdminOverviewPage from './pages/admin/AdminOverviewPage';
 import AdminApplicationsPage from './pages/admin/AdminApplicationsPage';
+import AdminChangeRequestsPage from './pages/admin/AdminChangeRequestsPage';
 import AdminPartnersPage from './pages/admin/AdminPartnersPage';
 import AdminOrdersPage from './pages/admin/AdminOrdersPage';
 import AdminHygienePage from './pages/admin/AdminHygienePage';
@@ -60,6 +61,7 @@ import PartnerInventoryPage from './pages/partner/PartnerInventoryPage';
 import PartnerSalesPage from './pages/partner/PartnerSalesPage';
 import PartnerLocationPage from './pages/partner/PartnerLocationPage';
 import PartnerClearOutPage from './pages/partner/PartnerClearOutPage';
+import PartnerChangeRequestsPage from './pages/partner/PartnerChangeRequestsPage';
 import PartnerAnalyticsPage from './pages/partner/PartnerAnalyticsPage';
 import PartnerSettingsPage from './pages/partner/PartnerSettingsPage';
 import AdminRouteGuard from './components/dashboard/AdminRouteGuard';
@@ -1196,6 +1198,7 @@ export default function App() {
         >
           <Route index element={<AdminOverviewPage />} />
           <Route path="applications" element={<AdminApplicationsPage />} />
+          <Route path="requests" element={<AdminChangeRequestsPage />} />
           <Route path="partners" element={<AdminPartnersPage mode="partners" />} />
           <Route path="stalls" element={<AdminPartnersPage mode="stalls" />} />
           <Route path="orders" element={<AdminOrdersPage />} />
@@ -1235,6 +1238,7 @@ export default function App() {
           <Route path="earnings" element={<PartnerSalesPage />} />
           <Route path="location" element={<PartnerLocationPage />} />
           <Route path="clear-out" element={<PartnerClearOutPage />} />
+          <Route path="requests" element={<PartnerChangeRequestsPage />} />
           <Route path="analytics" element={<PartnerAnalyticsPage />} />
           <Route path="settings" element={<PartnerSettingsPage />} />
           <Route path="*" element={<Navigate to="/partner" replace />} />

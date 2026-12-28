@@ -14,6 +14,11 @@ const supabaseDir = path.join(repoRoot, 'backend', 'supabase');
 const schemaPath = path.join(supabaseDir, 'schema.sql');
 const migrationPath = path.join(supabaseDir, 'migrations', '002_indexes_and_atomic_orders.sql');
 const dashboardMigrationPath = path.join(supabaseDir, 'migrations', 'admin_partner_dashboards.sql');
+const approvalMigrationPath = path.join(
+  supabaseDir,
+  'migrations',
+  '003_partner_change_requests_and_strong_auth.sql'
+);
 const automationsPath = path.join(supabaseDir, 'migrations', 'automations.sql');
 
 if (!fs.existsSync(schemaPath)) {
@@ -67,6 +72,7 @@ if (missing.length > 0) {
 for (const [name, p] of [
   ['backend/supabase/migrations/002_indexes_and_atomic_orders.sql', migrationPath],
   ['backend/supabase/migrations/admin_partner_dashboards.sql', dashboardMigrationPath],
+  ['backend/supabase/migrations/003_partner_change_requests_and_strong_auth.sql', approvalMigrationPath],
   ['backend/supabase/migrations/automations.sql', automationsPath],
 ]) {
   if (!fs.existsSync(p)) {
@@ -91,7 +97,25 @@ if (missingAuto.length > 0) {
   process.exit(1);
 }
 
+const approvalSql = fs.readFileSync(approvalMigrationPath, 'utf8');
+const approvalChecks = [
+  { label: 'table public.partner_change_requests', regex: /CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+public\.partner_change_requests/i },
+  { label: 'trigger guard_partner_stall_direct_update', regex: /CREATE\s+TRIGGER\s+guard_partner_stall_direct_update/i },
+  { label: 'trigger guard_partner_menu_direct_write', regex: /CREATE\s+TRIGGER\s+guard_partner_menu_direct_write/i },
+  { label: 'RPC approve_partner_change_request', regex: /CREATE\s+OR\s+REPLACE\s+FUNCTION\s+public\.approve_partner_change_request/i },
+  { label: 'RPC reject_partner_change_request', regex: /CREATE\s+OR\s+REPLACE\s+FUNCTION\s+public\.reject_partner_change_request/i },
+  { label: 'RPC approve_partner_application_and_link_stall', regex: /CREATE\s+OR\s+REPLACE\s+FUNCTION\s+public\.approve_partner_application_and_link_stall/i },
+];
+const missingApproval = approvalChecks.filter((rule) => !rule.regex.test(approvalSql));
+if (missingApproval.length > 0) {
+  console.error('❌ backend/supabase/migrations/003_partner_change_requests_and_strong_auth.sql failed integrity check:');
+  for (const m of missingApproval) {
+    console.error(`   - Missing ${m.label}`);
+  }
+  process.exit(1);
+}
+
 const lineCount = schemaSql.split(/\r?\n/).length;
 console.log(
-  `✅ Schema integrity OK: backend/supabase/schema.sql (${lineCount} lines, 7 tables, strict triggers, FK/RLS indexes, 5 RPCs, Realtime) + Migration 002 + admin_partner_dashboards.sql + automations.sql verified.`
+  `✅ Schema integrity OK: backend/supabase/schema.sql (${lineCount} lines, 7 tables, strict triggers, FK/RLS indexes, 5 RPCs, Realtime) + Migration 002 + admin_partner_dashboards.sql + Migration 003 + automations.sql verified.`
 );

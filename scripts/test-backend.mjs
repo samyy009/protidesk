@@ -39,6 +39,7 @@ try {
   const auth = await server.ssrLoadModule('/src/services/authService.js');
   const offline = await server.ssrLoadModule('/src/services/offlineSync.js');
   const auto = await server.ssrLoadModule('/src/services/automationEngine.js');
+  const dash = await server.ssrLoadModule('/src/services/dashboardService.js');
   const sb = await server.ssrLoadModule('/src/services/supabaseClient.js');
   const rt = await server.ssrLoadModule('/src/services/realtimeService.js');
   const weather = await server.ssrLoadModule('/src/services/weatherService.js');
@@ -115,7 +116,44 @@ try {
 
   const resetMsg = await auth.requestPasswordReset('rohan@protidesk.in');
   assert.match(resetMsg, /local demo mode/i);
-  console.log('✅ authService tests passed');
+
+  // Strong password policy checks for Admin & Food Partner
+  const weakShort = auth.evaluatePasswordStrength('Ab1!short', 'VENDOR', 'partner@protidesk.in');
+  assert.equal(weakShort.valid, false);
+  const weakCommon = auth.evaluatePasswordStrength('ProtiDesk@2026!', 'ADMIN', 'admin@protidesk.in');
+  assert.equal(weakCommon.valid, false);
+  const weakPrefix = auth.evaluatePasswordStrength('AdminUser@99881!', 'ADMIN', 'adminuser@protidesk.in');
+  assert.equal(weakPrefix.valid, false);
+  const strongOk = auth.evaluatePasswordStrength('K9$mV7#qL2!pX8@z', 'ADMIN', 'admin@protidesk.in');
+  assert.equal(strongOk.valid, true);
+  assert.equal(strongOk.label, 'Very Strong');
+
+  await assert.rejects(
+    () =>
+      auth.registerPartnerApplication({
+        fullName: 'Weak Partner',
+        businessName: 'Test Cart',
+        phone: '9876543211',
+        email: 'weakpartner@example.com',
+        password: 'weakpassword1',
+        area: 'HSR Layout',
+      }),
+    /too weak/i
+  );
+
+  // dashboardService change-request exports
+  for (const fn of [
+    'submitPartnerChangeRequest',
+    'fetchPartnerChangeRequests',
+    'cancelPartnerChangeRequest',
+    'approvePartnerChangeRequest',
+    'rejectPartnerChangeRequest',
+  ]) {
+    assert.equal(typeof dash[fn], 'function', `Missing dashboardService.${fn}`);
+  }
+  assert.ok(dash.CHANGE_REQUEST_LABELS.MENU_ADD);
+  assert.ok(dash.CHANGE_REQUEST_LABELS.STALL_LOCATION);
+  console.log('✅ authService & change-request workflow tests passed');
 
   // 2. offlineSync: retry, mid-flush preservation (@Lz020316), & concurrency lock
   offline.clearOfflineQueue();

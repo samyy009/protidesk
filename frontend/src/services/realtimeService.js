@@ -10,6 +10,7 @@ export function subscribeToProtiDeskRealtime({
   onOrderChange,
   onPassChange,
   onZoneChange,
+  onChangeRequestChange,
   onStatus,
 } = {}) {
   if (!isSupabaseConfigured || !supabase) {
@@ -43,6 +44,11 @@ export function subscribeToProtiDeskRealtime({
       'postgres_changes',
       { event: '*', schema: 'public', table: 'zones' },
       (payload) => onZoneChange && onZoneChange(payload)
+    )
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'partner_change_requests' },
+      (payload) => onChangeRequestChange && onChangeRequestChange(payload)
     )
     .subscribe((status) => {
       if (!onStatus) return;

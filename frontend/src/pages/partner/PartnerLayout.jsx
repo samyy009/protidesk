@@ -1,7 +1,8 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   BarChart3,
+  Clock,
   IndianRupee,
   LayoutDashboard,
   MapPin,
@@ -23,6 +24,7 @@ import {
   fetchPartnerDashboardBundle,
   fetchPartnerStallForUser,
 } from '../../services/dashboardService';
+import { subscribeToProtiDeskRealtime } from '../../services/realtimeService';
 
 const ROUTE_META = {
   '/partner': {
@@ -50,7 +52,11 @@ const ROUTE_META = {
   },
   '/partner/clear-out': {
     title: 'Clear-Out Offers',
-    subtitle: 'Discount surplus fresh portions before closing to cut waste & recover revenue',
+    subtitle: 'Propose surplus discounts before closing (Admin approves before going live)',
+  },
+  '/partner/requests': {
+    title: 'Change Requests',
+    subtitle: 'Track Menu, UPI, Location & Clear-Out edits submitted for Admin approval',
   },
   '/partner/analytics': {
     title: 'Stall Performance Analytics',
@@ -71,6 +77,8 @@ export default function PartnerLayout({ partnerUser, onLogoutComplete }) {
     menuItems: [],
     clearOutOffers: [],
     clearOutMissing: false,
+    changeRequests: [],
+    changeRequestsMissing: false,
   });
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
@@ -93,8 +101,26 @@ export default function PartnerLayout({ partnerUser, onLogoutComplete }) {
     }
   }, [partnerUser?.id]);
 
+  const stallIdRef = useRef(null);
+  useEffect(() => {
+    stallIdRef.current = stall?.id || null;
+  }, [stall?.id]);
+
   useEffect(() => {
     loadPartnerData();
+    const reloadIfOwnStall = (payload) => {
+      const targetId = payload?.new?.stall_id || payload?.old?.stall_id || payload?.new?.id || payload?.old?.id;
+      if (!stallIdRef.current || !targetId || targetId === stallIdRef.current) {
+        loadPartnerData();
+      }
+    };
+    const unsub = subscribeToProtiDeskRealtime({
+      onChangeRequestChange: reloadIfOwnStall,
+      onStallChange: reloadIfOwnStall,
+      onMenuItemChange: reloadIfOwnStall,
+      onOrderChange: reloadIfOwnStall,
+    });
+    return () => unsub();
   }, [loadPartnerData]);
 
   useEffect(() => {
@@ -103,6 +129,9 @@ export default function PartnerLayout({ partnerUser, onLogoutComplete }) {
 
   const activeOrderCount = bundle.orders.filter(
     (o) => !['PICKED_UP', 'COMPLETED', 'CANCELLED'].includes(String(o.status).toUpperCase())
+  ).length;
+  const pendingChangeCount = (bundle.changeRequests || []).filter(
+    (r) => r.status === 'PENDING'
   ).length;
 
   const meta = ROUTE_META[location.pathname] || ROUTE_META['/partner'];
@@ -121,6 +150,12 @@ export default function PartnerLayout({ partnerUser, onLogoutComplete }) {
     { to: '/partner/earnings', label: 'Sales & Earnings', icon: IndianRupee },
     { to: '/partner/location', label: 'Stall Location', icon: MapPin },
     { to: '/partner/clear-out', label: 'Clear-Out Offers', icon: Tag },
+    {
+      to: '/partner/requests',
+      label: 'Change Requests',
+      icon: Clock,
+      badge: pendingChangeCount,
+    },
     { to: '/partner/analytics', label: 'Analytics', icon: BarChart3 },
     { to: '/partner/settings', label: 'Settings', icon: Settings },
   ];

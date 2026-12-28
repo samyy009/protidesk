@@ -9,6 +9,92 @@ import {
 const ACCOUNTS_KEY = 'protidesk_buyer_accounts_v1';
 const REMEMBER_KEY = 'protidesk_remember_identifier_v1';
 
+const COMMON_WEAK_TOKENS = [
+  'password',
+  'protidesk',
+  'admin123',
+  'partner123',
+  'qwerty',
+  '123456',
+  'welcome',
+  'letmein',
+];
+
+/**
+ * Evaluate password strength.
+ * ADMIN & VENDOR (Food Partner) require >= 12 chars with upper, lower, digit, and special character.
+ */
+export function evaluatePasswordStrength(password = '', role = 'VENDOR', email = '') {
+  const value = String(password || '');
+  const upperRole = String(role || 'BUYER').toUpperCase();
+  const isPrivileged = upperRole === 'ADMIN' || upperRole === 'VENDOR' || upperRole === 'PARTNER';
+  const minLength = isPrivileged ? 12 : 8;
+
+  const lowerVal = value.toLowerCase();
+  const localPart = String(email || '').split('@')[0]?.trim().toLowerCase() || '';
+  const hasCommonWeak =
+    COMMON_WEAK_TOKENS.some((tok) => lowerVal.includes(tok)) ||
+    (localPart.length >= 4 && lowerVal.includes(localPart));
+
+  const checks = {
+    length: value.length >= minLength,
+    upper: /[A-Z]/.test(value),
+    lower: /[a-z]/.test(value),
+    digit: /[0-9]/.test(value),
+    special: /[^A-Za-z0-9\s]/.test(value),
+    noSpaces: value.length > 0 && !/\s/.test(value),
+    notCommon: !hasCommonWeak,
+  };
+
+  const passedCriteria = [
+    checks.length,
+    checks.upper,
+    checks.lower,
+    checks.digit,
+    checks.special,
+  ].filter(Boolean).length;
+
+  const valid = isPrivileged
+    ? checks.length &&
+      checks.upper &&
+      checks.lower &&
+      checks.digit &&
+      checks.special &&
+      checks.noSpaces &&
+      checks.notCommon
+    : checks.length && checks.noSpaces;
+
+  const errors = [];
+  if (!checks.length) errors.push(`Use at least ${minLength} characters.`);
+  if (isPrivileged && !checks.upper) errors.push('Include an uppercase letter (A-Z).');
+  if (isPrivileged && !checks.lower) errors.push('Include a lowercase letter (a-z).');
+  if (isPrivileged && !checks.digit) errors.push('Include a number (0-9).');
+  if (isPrivileged && !checks.special) errors.push('Include a symbol (e.g. !@#$%^&*).');
+  if (!checks.noSpaces && value.length > 0) errors.push('Spaces are not allowed in passwords.');
+  if (isPrivileged && !checks.notCommon) {
+    errors.push('Avoid common words, your email prefix, or sequential digits.');
+  }
+
+  const label =
+    passedCriteria >= 5 && checks.notCommon && checks.noSpaces
+      ? 'Very Strong'
+      : passedCriteria >= 4 && checks.length
+      ? 'Strong'
+      : passedCriteria >= 3
+      ? 'Fair'
+      : 'Weak';
+
+  return {
+    valid,
+    isPrivileged,
+    minLength,
+    score: checks.noSpaces && checks.notCommon ? passedCriteria : Math.min(2, passedCriteria),
+    label,
+    checks,
+    errors,
+  };
+}
+
 async function hashLocalSecret(secret = '') {
   if (!secret) return '';
   if (typeof crypto !== 'undefined' && crypto.subtle && typeof TextEncoder !== 'undefined') {
@@ -479,6 +565,22 @@ export async function signOutAccount() {
 }
 
 /**
+ * Update the currently signed-in user's password under the ProtiDesk strong password policy.
+ */
+export async function updateAccountPassword({ newPassword, role = 'VENDOR', email = '' }) {
+  const strength = evaluatePasswordStrength(newPassword, role, email);
+  if (!strength.valid) {
+    throw new Error(strength.errors[0] || 'Password does not meet security requirements.');
+  }
+  if (!isSupabaseConfigured || !supabase) {
+    throw new Error('Supabase Auth must be configured to update account passwords.');
+  }
+  const { error } = await supabase.auth.updateUser({ password: newPassword });
+  if (error) throw error;
+  return 'Password updated cleanly under the strong password policy.';
+}
+
+/**
  * Submit a new Food Partner application.
  * Always creates a PENDING application — never grants ADMIN or APPROVED Partner access
  * from the browser. Admin must approve the application in /admin/applications.
@@ -501,6 +603,13 @@ export async function registerPartnerApplication({
 
   if (!cleanEmail || !cleanEmail.includes('@')) {
     throw new Error('A valid email address is required for Food Partner accounts.');
+  }
+
+  const strength = evaluatePasswordStrength(password, 'VENDOR', cleanEmail);
+  if (!strength.valid) {
+    throw new Error(
+      `Food Partner password too weak: ${strength.errors.join(' ')}`
+    );
   }
 
   if (isSupabaseConfigured && supabase) {

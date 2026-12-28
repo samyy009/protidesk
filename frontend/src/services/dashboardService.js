@@ -86,6 +86,7 @@ export async function fetchAdminOverviewData() {
     inspectionsRes,
     clearOutRes,
     invLogsRes,
+    changeReqRes,
   ] = await Promise.all([
     sb.from('users').select('id', { count: 'exact', head: true }).eq('role', 'BUYER'),
     sb.from('users').select('id, partner_status, is_suspended', { count: 'exact' }).eq('role', 'VENDOR'),
@@ -99,6 +100,7 @@ export async function fetchAdminOverviewData() {
     sb.from('hygiene_inspections').select('id, status'),
     sb.from('clear_out_offers').select('id, is_active, remaining_qty'),
     sb.from('daily_inventory_logs').select('prepared_qty, sold_qty, unsold_saved_clearout, log_date').gte('log_date', weekStart.toISOString().slice(0, 10)),
+    sb.from('partner_change_requests').select('id, status'),
   ]);
 
   const stalls = stallsRes.data || [];
@@ -128,6 +130,7 @@ export async function fetchAdminOverviewData() {
   if (isMissingTableError(appsRes.error)) missingMigrations.push('partner_applications');
   if (isMissingTableError(inspectionsRes.error)) missingMigrations.push('hygiene_inspections');
   if (isMissingTableError(clearOutRes.error)) missingMigrations.push('clear_out_offers');
+  if (isMissingTableError(changeReqRes.error)) missingMigrations.push('partner_change_requests');
 
   const vendors = vendorsRes.data || [];
   const activePartners = vendors.filter((v) => !v.is_suspended && (!v.partner_status || v.partner_status === 'APPROVED')).length;
@@ -141,6 +144,9 @@ export async function fetchAdminOverviewData() {
   const activeClearOuts = clearOutRes.error
     ? 0
     : (clearOutRes.data || []).filter((c) => c.is_active).length;
+  const pendingChangeRequests = changeReqRes.error
+    ? 0
+    : (changeReqRes.data || []).filter((r) => r.status === 'PENDING').length;
   const totalSaved = (invLogsRes.data || []).reduce(
     (sum, r) => sum + (Number(r.unsold_saved_clearout) || 0),
     0
@@ -154,6 +160,7 @@ export async function fetchAdminOverviewData() {
       totalOrders: orders.length,
       todayRevenue,
       pendingApplications: pendingApps,
+      pendingChangeRequests,
       pendingHygiene,
       activeClearOuts,
       totalSaved,
@@ -185,6 +192,24 @@ export async function fetchPartnerApplications() {
 
 export async function reviewPartnerApplication({ applicationId, status, reviewerNotes, userId }) {
   const sb = ensureSupabase();
+
+  if (status === 'APPROVED') {
+    const { error: rpcErr } = await sb.rpc('approve_partner_application_and_link_stall', {
+      p_application_id: applicationId,
+      p_notes: reviewerNotes || null,
+    });
+    if (!rpcErr) {
+      const { data: updatedApp } = await sb
+        .from('partner_applications')
+        .select('*')
+        .eq('id', applicationId)
+        .single();
+      return updatedApp || { id: applicationId, status: 'APPROVED', reviewer_notes: reviewerNotes || null };
+    }
+    const missingRpc = rpcErr.code === 'PGRST202' || rpcErr.code === '42883';
+    if (!missingRpc) throw rpcErr;
+  }
+
   const { data: app, error } = await sb
     .from('partner_applications')
     .update({
@@ -582,7 +607,7 @@ export async function fetchPartnerDashboardBundle(stallId) {
   weekStart.setDate(weekStart.getDate() - 6);
   weekStart.setHours(0, 0, 0, 0);
 
-  const [ordersRes, menuRes, offersRes] = await Promise.all([
+  const [ordersRes, menuRes, offersRes, changeReqRes] = await Promise.all([
     sb
       .from('orders')
       .select('*')
@@ -591,6 +616,12 @@ export async function fetchPartnerDashboardBundle(stallId) {
       .limit(250),
     sb.from('menu_items').select('*').eq('stall_id', stallId).order('created_at', { ascending: false }),
     sb.from('clear_out_offers').select('*').eq('stall_id', stallId).order('created_at', { ascending: false }),
+    sb
+      .from('partner_change_requests')
+      .select('*')
+      .eq('stall_id', stallId)
+      .order('created_at', { ascending: false })
+      .limit(100),
   ]);
 
   if (ordersRes.error) throw ordersRes.error;
@@ -600,8 +631,17 @@ export async function fetchPartnerDashboardBundle(stallId) {
   const menuItems = menuRes.data || [];
   const clearOutMissing = isMissingTableError(offersRes.error);
   const clearOutOffers = clearOutMissing ? [] : offersRes.data || [];
+  const changeRequestsMissing = isMissingTableError(changeReqRes.error);
+  const changeRequests = changeRequestsMissing ? [] : changeReqRes.data || [];
 
-  return { orders, menuItems, clearOutOffers, clearOutMissing };
+  return {
+    orders,
+    menuItems,
+    clearOutOffers,
+    clearOutMissing,
+    changeRequests,
+    changeRequestsMissing,
+  };
 }
 
 export async function updatePartnerOrderStatus(orderId, nextDbStatus) {
@@ -716,4 +756,128 @@ export async function deleteClearOutOffer(offerId) {
   const sb = ensureSupabase();
   const { error } = await sb.from('clear_out_offers').delete().eq('id', offerId);
   if (error) throw error;
+}
+
+/* =========================================================================
+ * PARTNER CHANGE REQUESTS WORKFLOW (Partner proposes -> Admin approves)
+ * ========================================================================= */
+
+export const CHANGE_REQUEST_LABELS = {
+  MENU_ADD: 'Add Menu Item',
+  MENU_EDIT: 'Edit Menu Item',
+  MENU_TOGGLE: 'Toggle Dish Availability',
+  MENU_DELETE: 'Remove Menu Item',
+  STALL_PROFILE: 'Stall Profile & UPI',
+  STALL_LOCATION: 'Location, GPS & Hours',
+  CLEAR_OUT_ADD: 'Publish Clear-Out Deal',
+  CLEAR_OUT_TOGGLE: 'Toggle Clear-Out Deal',
+  CLEAR_OUT_DELETE: 'Remove Clear-Out Deal',
+};
+
+export async function submitPartnerChangeRequest({
+  stallId,
+  vendorId,
+  entityType,
+  targetId = null,
+  title,
+  currentSnapshot = {},
+  proposedPayload,
+}) {
+  const sb = ensureSupabase();
+  const { data, error } = await sb
+    .from('partner_change_requests')
+    .insert({
+      stall_id: stallId,
+      vendor_id: vendorId,
+      entity_type: entityType,
+      target_id: targetId,
+      title: String(title || CHANGE_REQUEST_LABELS[entityType] || 'Partner Change').trim(),
+      current_snapshot: currentSnapshot || {},
+      proposed_payload: proposedPayload || {},
+      status: 'PENDING',
+    })
+    .select()
+    .single();
+
+  if (error) {
+    if (isMissingTableError(error)) {
+      throw new Error(
+        'Migration 003 is not yet applied in Supabase SQL Editor. Run backend/supabase/migrations/003_partner_change_requests_and_strong_auth.sql first.'
+      );
+    }
+    throw error;
+  }
+  return data;
+}
+
+export async function fetchPartnerChangeRequests({ stallId = null } = {}) {
+  const sb = ensureSupabase();
+  let query = sb
+    .from('partner_change_requests')
+    .select('*')
+    .order('created_at', { ascending: false })
+    .limit(200);
+  if (stallId) {
+    query = query.eq('stall_id', stallId);
+  }
+
+  const [reqRes, stallsRes, usersRes] = await Promise.all([
+    query,
+    stallId ? Promise.resolve({ data: [] }) : sb.from('stalls').select('id, name, landmark'),
+    stallId ? Promise.resolve({ data: [] }) : sb.from('users').select('id, full_name, email, phone'),
+  ]);
+
+  if (reqRes.error) {
+    if (isMissingTableError(reqRes.error)) {
+      return { rows: [], migrationMissing: true };
+    }
+    throw reqRes.error;
+  }
+
+  const stallMap = Object.fromEntries((stallsRes.data || []).map((s) => [s.id, s]));
+  const userMap = Object.fromEntries((usersRes.data || []).map((u) => [u.id, u]));
+
+  const rows = (reqRes.data || []).map((r) => ({
+    ...r,
+    typeLabel: CHANGE_REQUEST_LABELS[r.entity_type] || r.entity_type,
+    stallName: stallMap[r.stall_id]?.name || 'Stall',
+    stallLandmark: stallMap[r.stall_id]?.landmark || '',
+    partnerName: userMap[r.vendor_id]?.full_name || 'Food Partner',
+    partnerEmail: userMap[r.vendor_id]?.email || '',
+  }));
+
+  return { rows, migrationMissing: false };
+}
+
+export async function cancelPartnerChangeRequest(requestId) {
+  const sb = ensureSupabase();
+  const { data, error } = await sb
+    .from('partner_change_requests')
+    .update({ status: 'CANCELLED', updated_at: new Date().toISOString() })
+    .eq('id', requestId)
+    .eq('status', 'PENDING')
+    .select()
+    .single();
+  if (error) throw error;
+  return data;
+}
+
+export async function approvePartnerChangeRequest({ requestId, notes = '' }) {
+  const sb = ensureSupabase();
+  const { data, error } = await sb.rpc('approve_partner_change_request', {
+    p_request_id: requestId,
+    p_notes: notes.trim() || null,
+  });
+  if (error) throw error;
+  return data;
+}
+
+export async function rejectPartnerChangeRequest({ requestId, notes = '' }) {
+  const sb = ensureSupabase();
+  const { data, error } = await sb.rpc('reject_partner_change_request', {
+    p_request_id: requestId,
+    p_notes: notes.trim() || null,
+  });
+  if (error) throw error;
+  return data;
 }

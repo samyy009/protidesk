@@ -3,6 +3,7 @@ import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   BarChart3,
   ClipboardCheck,
+  FileCheck2,
   LayoutDashboard,
   Leaf,
   Map,
@@ -25,6 +26,10 @@ const ROUTE_META = {
   '/admin/applications': {
     title: 'Partner Applications',
     subtitle: 'Verify FSSAI details and onboard new local food vendors',
+  },
+  '/admin/requests': {
+    title: 'Partner Change Requests',
+    subtitle: 'Review and approve Menu, Pricing, UPI, Location & Clear-Out edits before they go live',
   },
   '/admin/partners': {
     title: 'Manage Partners & Stalls',
@@ -64,13 +69,17 @@ export default function AdminLayout({ adminUser, onLogoutComplete }) {
   const location = useLocation();
   const navigate = useNavigate();
   const [pendingAppsCount, setPendingAppsCount] = useState(0);
+  const [pendingChangesCount, setPendingChangesCount] = useState(0);
   const [headerActions, setHeaderActions] = useState(null);
 
   useEffect(() => {
     let active = true;
     fetchAdminOverviewData()
       .then((res) => {
-        if (active) setPendingAppsCount(res.metrics.pendingApplications || 0);
+        if (active) {
+          setPendingAppsCount(res.metrics.pendingApplications || 0);
+          setPendingChangesCount(res.metrics.pendingChangeRequests || 0);
+        }
       })
       .catch(() => {});
     return () => {
@@ -91,6 +100,12 @@ export default function AdminLayout({ adminUser, onLogoutComplete }) {
       label: 'Partner Applications',
       icon: ClipboardCheck,
       badge: pendingAppsCount,
+    },
+    {
+      to: '/admin/requests',
+      label: 'Change Requests',
+      icon: FileCheck2,
+      badge: pendingChangesCount,
     },
     { to: '/admin/partners', label: 'Manage Partners', icon: Users },
     { to: '/admin/stalls', label: 'Manage Stalls', icon: Store },
@@ -122,7 +137,14 @@ export default function AdminLayout({ adminUser, onLogoutComplete }) {
       profileSubtitle="Platform Admin"
       onLogout={handleLogout}
     >
-      <Outlet context={{ adminUser, setHeaderActions, setPendingAppsCount }} />
+      <Outlet
+        context={{
+          adminUser,
+          setHeaderActions,
+          setPendingAppsCount,
+          setPendingChangesCount,
+        }}
+      />
     </DashboardShell>
   );
 }
