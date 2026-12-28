@@ -1,6 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { Routes, Route, NavLink, Navigate, useLocation } from 'react-router-dom';
-import { User, Globe, Database, Zap } from 'lucide-react';
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import {
   INITIAL_STALLS,
   INITIAL_ORDERS,
@@ -31,10 +30,29 @@ import LandingPage from './pages/buyer/LandingPage';
 import StallPage from './pages/buyer/StallPage';
 import LoginPage from './pages/auth/LoginPage';
 import RegisterPage from './pages/auth/RegisterPage';
-import PartnerApp from './pages/partner/PartnerApp';
-import AdminPanel from './pages/admin/AdminPanel';
+import AdminLayout from './pages/admin/AdminLayout';
+import AdminOverviewPage from './pages/admin/AdminOverviewPage';
+import AdminApplicationsPage from './pages/admin/AdminApplicationsPage';
+import AdminPartnersPage from './pages/admin/AdminPartnersPage';
+import AdminOrdersPage from './pages/admin/AdminOrdersPage';
+import AdminHygienePage from './pages/admin/AdminHygienePage';
+import AdminWastePage from './pages/admin/AdminWastePage';
+import AdminZonesPage from './pages/admin/AdminZonesPage';
+import AdminAnalyticsPage from './pages/admin/AdminAnalyticsPage';
+import AdminSettingsPage from './pages/admin/AdminSettingsPage';
+import PartnerLayout from './pages/partner/PartnerLayout';
+import PartnerOverviewPage from './pages/partner/PartnerOverviewPage';
+import PartnerOrdersPage from './pages/partner/PartnerOrdersPage';
+import PartnerMenuPage from './pages/partner/PartnerMenuPage';
+import PartnerInventoryPage from './pages/partner/PartnerInventoryPage';
+import PartnerSalesPage from './pages/partner/PartnerSalesPage';
+import PartnerLocationPage from './pages/partner/PartnerLocationPage';
+import PartnerClearOutPage from './pages/partner/PartnerClearOutPage';
+import PartnerAnalyticsPage from './pages/partner/PartnerAnalyticsPage';
+import PartnerSettingsPage from './pages/partner/PartnerSettingsPage';
+import AdminRouteGuard from './components/dashboard/AdminRouteGuard';
+import PartnerRouteGuard from './components/dashboard/PartnerRouteGuard';
 import AuthModal from './components/AuthModal';
-import RoleGuard from './components/RoleGuard';
 import BottomNav from './components/BottomNav';
 
 const STORAGE_KEYS = {
@@ -67,6 +85,10 @@ export default function App() {
     location.pathname === '/marketplace' ||
     location.pathname === '/buyer' ||
     location.pathname.startsWith('/stall/');
+  const isAdminRoute =
+    location.pathname === '/admin' || location.pathname.startsWith('/admin/');
+  const isPartnerRoute =
+    location.pathname === '/partner' || location.pathname.startsWith('/partner/');
 
   const [stalls, setStalls] = useState(() =>
     loadLocalState(STORAGE_KEYS.stalls, INITIAL_STALLS)
@@ -770,171 +792,73 @@ export default function App() {
     );
   }
 
-  // Preserved Legacy Shell for Out-of-Scope Partner & Admin Routes
-  const navClass = ({ isActive }) =>
-    `flex-1 text-center rounded-full px-3 py-1.5 text-xs font-semibold transition sm:flex-none ${
-      isActive
-        ? 'bg-pd-surface-lowest text-pd-ink shadow-sm'
-        : 'text-pd-ink-muted hover:text-pd-ink'
-    }`;
-
-  return (
-    <div className="min-h-screen overflow-x-hidden bg-pd-bg pb-24 text-pd-ink md:pb-16">
-      <header className="no-print sticky top-0 z-30 border-b border-pd-outline-variant bg-pd-surface/95 backdrop-blur">
-        <div className="mx-auto flex max-w-2xl flex-wrap items-center justify-between gap-2.5 px-4 py-3">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-pd-primary text-pd-on-primary shadow-sm">
-              <Zap className="h-4 w-4 fill-current" />
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <h1 className="font-headline text-base font-bold tracking-tight text-pd-primary sm:text-lg">
-                  ProtiDesk
-                </h1>
-                <span
-                  className={`inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[9px] font-bold ${
-                    realtimeStatus === 'LIVE'
-                      ? 'bg-pd-secondary-container text-pd-on-secondary-container'
-                      : 'bg-pd-surface-container text-pd-ink-muted'
-                  }`}
-                  title="Data sync mode"
-                >
-                  <Database className="h-2.5 w-2.5" />
-                  {realtimeStatus === 'LIVE' ? 'LIVE' : 'LOCAL'}
-                </span>
-              </div>
-              <p className="truncate text-[11px] font-medium text-pd-ink-muted">
-                {lang === 'en' ? (
-                  <>
-                    <span className="font-semibold text-pd-secondary">Gym Fuel.</span> Desk Ready.
-                  </>
-                ) : (
-                  t('tagline')
-                )}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-1.5">
-            <button
-              onClick={handleCycleLang}
-              className="inline-flex h-9 items-center gap-1 rounded-full border border-pd-outline-variant bg-pd-surface-lowest px-3 text-xs font-semibold text-pd-ink hover:bg-pd-surface-low"
-              title="Switch language (EN / HI / KN)"
-            >
-              <Globe className="h-3.5 w-3.5 text-pd-primary" />
-              {LANGUAGES.find((l) => l.id === lang)?.label}
-            </button>
-
-            <button
-              onClick={() => setAuthModalOpen(true)}
-              className="inline-flex h-9 items-center gap-1 rounded-full border border-pd-outline-variant bg-pd-surface-lowest px-3 text-xs font-semibold text-pd-ink hover:bg-pd-surface-low"
-              title="Sign in & onboarding"
-            >
-              <User className="h-3.5 w-3.5 text-pd-primary" />
-              <span className="hidden sm:inline">{user?.role || 'Guest'}</span>
-            </button>
-          </div>
-
-          <nav className="flex w-full rounded-full border border-pd-outline-variant bg-pd-surface-container p-1 sm:w-auto">
-            <NavLink to="/marketplace" className={navClass}>
-              {t('buyerTab')}
-            </NavLink>
-            <NavLink to="/partner" className={navClass}>
-              {t('partnerTab')}
-            </NavLink>
-            <NavLink to="/admin" className={navClass}>
-              {t('adminTab')}
-            </NavLink>
-          </nav>
-        </div>
-      </header>
-
-      <main className="mx-auto max-w-2xl px-4 pt-4">
-        <Routes>
-          <Route
-            path="/partner"
-            element={
-              <RoleGuard
-                requiredRole="VENDOR"
-                user={user}
-                onUnlockRole={handleUnlockRole}
-              >
-                <PartnerApp
-                  stalls={stalls}
-                  activeStallId={activePartnerStallId}
-                  onSelectActiveStall={setActivePartnerStallId}
-                  orders={orders}
-                  passes={passes}
-                  weather={weather}
-                  lang={lang}
-                  isOnline={isOnline}
-                  offlineQueueCount={offlineQueueCount}
-                  onFlushQueue={handleFlushQueue}
-                  onUpdateStock={handleUpdateStock}
-                  onUpdateBuffer={handleUpdateBuffer}
-                  onUpdateSlotCapacity={handleUpdateSlotCapacity}
-                  onToggleOpen={handleToggleOpen}
-                  onSetRainMode={handleSetRainMode}
-                  onToggleClearOut={handleToggleClearOut}
-                  onEmergencyClose={handleEmergencyClose}
-                  onPinLocation={handlePinLocation}
-                  onMarkOrderPickedUp={handleMarkOrderPickedUp}
-                  onCancelNoShowOrder={handleCancelNoShowOrder}
-                  onMorningStart={handleMorningStart}
-                  onAddMenuItem={handleAddMenuItem}
+  // Stitch Admin Panel Routes (/admin/*) — unified login at /login
+  if (isAdminRoute) {
+    return (
+      <Routes>
+        <Route path="/admin/login" element={<Navigate to="/login" replace />} />
+        <Route
+          path="/admin"
+          element={
+            <AdminRouteGuard onUserVerified={setUser}>
+              {(verifiedAdmin) => (
+                <AdminLayout
+                  adminUser={verifiedAdmin}
+                  onLogoutComplete={() => setUser(DEFAULT_GUEST_USER)}
                 />
-              </RoleGuard>
-            }
-          />
-          <Route
-            path="/admin"
-            element={
-              <RoleGuard
-                requiredRole="ADMIN"
-                user={user}
-                onUnlockRole={handleUnlockRole}
-              >
-                <AdminPanel
-                  stalls={stalls}
-                  passes={passes}
-                  zone={zone}
-                  onUpdateZone={setZone}
-                  onUpdateStallAdmin={handleUpdateStallAdmin}
-                  onForceCloseStall={handleForceCloseStall}
-                  onAddStall={handleAddStall}
-                  onResetDemoData={handleResetDemoData}
+              )}
+            </AdminRouteGuard>
+          }
+        >
+          <Route index element={<AdminOverviewPage />} />
+          <Route path="applications" element={<AdminApplicationsPage />} />
+          <Route path="partners" element={<AdminPartnersPage mode="partners" />} />
+          <Route path="stalls" element={<AdminPartnersPage mode="stalls" />} />
+          <Route path="orders" element={<AdminOrdersPage />} />
+          <Route path="hygiene" element={<AdminHygienePage />} />
+          <Route path="waste" element={<AdminWastePage />} />
+          <Route path="zones" element={<AdminZonesPage />} />
+          <Route path="analytics" element={<AdminAnalyticsPage />} />
+          <Route path="settings" element={<AdminSettingsPage />} />
+          <Route path="*" element={<Navigate to="/admin" replace />} />
+        </Route>
+      </Routes>
+    );
+  }
+
+  // Stitch Partner Hub Routes (/partner/*) — unified login at /login
+  if (isPartnerRoute) {
+    return (
+      <Routes>
+        <Route path="/partner/login" element={<Navigate to="/login" replace />} />
+        <Route
+          path="/partner"
+          element={
+            <PartnerRouteGuard onUserVerified={setUser}>
+              {(verifiedPartner) => (
+                <PartnerLayout
+                  partnerUser={verifiedPartner}
+                  onLogoutComplete={() => setUser(DEFAULT_GUEST_USER)}
                 />
-              </RoleGuard>
-            }
-          />
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
-      </main>
+              )}
+            </PartnerRouteGuard>
+          }
+        >
+          <Route index element={<PartnerOverviewPage />} />
+          <Route path="orders" element={<PartnerOrdersPage />} />
+          <Route path="menu" element={<PartnerMenuPage />} />
+          <Route path="inventory" element={<PartnerInventoryPage />} />
+          <Route path="earnings" element={<PartnerSalesPage />} />
+          <Route path="location" element={<PartnerLocationPage />} />
+          <Route path="clear-out" element={<PartnerClearOutPage />} />
+          <Route path="analytics" element={<PartnerAnalyticsPage />} />
+          <Route path="settings" element={<PartnerSettingsPage />} />
+          <Route path="*" element={<Navigate to="/partner" replace />} />
+        </Route>
+      </Routes>
+    );
+  }
 
-      <footer className="no-print mx-auto mt-8 max-w-2xl px-4 text-center">
-        <div className="rounded-2xl border border-pd-outline-variant/60 bg-pd-surface-low px-4 py-3 text-[11px] leading-relaxed text-pd-ink-muted">
-          <strong className="text-pd-ink">Platform Bridge Notice:</strong> ProtiDesk is a
-          ₹0 hyperlocal connector between independent local stalls and commuters/gym-goers.
-          Food preparation, hygiene compliance, pricing, and direct UPI payments are
-          handled directly between the buyer and the vendor.
-        </div>
-      </footer>
-
-      <BottomNav hasActiveOrder={activeOrdersCount > 0} />
-
-      <AuthModal
-        isOpen={authModalOpen}
-        onClose={() => setAuthModalOpen(false)}
-        user={user}
-        onAuthSuccess={setUser}
-        stalls={stalls}
-        officePin={officePin}
-        gymPin={gymPin}
-        onSavePins={(off, gym) => {
-          if (off) setOfficePin(off);
-          if (gym) setGymPin(gym);
-        }}
-      />
-    </div>
-  );
+  // Fallback for unknown routes
+  return <Navigate to="/" replace />;
 }
