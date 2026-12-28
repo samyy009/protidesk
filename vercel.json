@@ -1,8 +1,0 @@
-{
-  "rewrites": [
-    {
-      "source": "/((?!icons/|assets/|manifest.json|sw.js|_redirects).*)",
-      "destination": "/index.html"
-    }
-  ]
-}

@@ -1,0 +1,198 @@
+import React, { useState } from 'react';
+import { useOutletContext } from 'react-router-dom';
+import { AlertOctagon, CloudRain, QrCode, Store } from 'lucide-react';
+import QrStandeeModal from '../../components/QrStandeeModal';
+import { DataStateNotice } from '../../components/dashboard/DataStateNotice';
+import { updatePartnerStall } from '../../services/dashboardService';
+
+export default function PartnerSettingsPage() {
+  const { stall, setStall } = useOutletContext();
+  const [upiId, setUpiId] = useState(stall.upi_id || '');
+  const [slotCapacity, setSlotCapacity] = useState(String(stall.slot_capacity || 15));
+  const [saving, setSaving] = useState(false);
+  const [showQr, setShowQr] = useState(false);
+  const [msg, setMsg] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
+
+  const handleSave = async (e) => {
+    e.preventDefault();
+    setSaving(true);
+    setMsg('');
+    setErrorMsg('');
+    try {
+      const updated = await updatePartnerStall(stall.id, {
+        upi_id: upiId.trim(),
+        slot_capacity: Math.max(1, Math.min(100, Number(slotCapacity) || 15)),
+      });
+      setStall(updated);
+      setMsg('Stall payment and slot settings saved.');
+    } catch (err) {
+      setErrorMsg(err.message || 'Could not update settings.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleRainMode = async (mode) => {
+    setErrorMsg('');
+    setMsg('');
+    try {
+      const updated = await updatePartnerStall(stall.id, {
+        rain_mode: mode,
+        is_open: mode !== 'PAUSED_RAIN',
+        last_checkin_at: new Date().toISOString(),
+      });
+      setStall(updated);
+      setMsg(`Rain protocol updated to ${mode.replace('_', ' ')}.`);
+    } catch (err) {
+      setErrorMsg(err.message || 'Could not update rain protocol.');
+    }
+  };
+
+  const handleEmergencyClose = async () => {
+    setErrorMsg('');
+    try {
+      const nextEmergency = !stall.emergency_closed;
+      const updated = await updatePartnerStall(stall.id, {
+        emergency_closed: nextEmergency,
+        is_open: !nextEmergency,
+      });
+      setStall(updated);
+    } catch (err) {
+      setErrorMsg(err.message || 'Could not update emergency status.');
+    }
+  };
+
+  return (
+    <>
+      {errorMsg && <DataStateNotice type="error" title="Update failed" description={errorMsg} />}
+      {msg && <DataStateNotice type="info" title="Updated" description={msg} />}
+
+      <div className="grid grid-cols-1 gap-gutter-lg lg:grid-cols-2">
+        {/* Stall Profile & UPI */}
+        <section className="rounded-lg border border-light-outline-variant/60 bg-light-surface-container-lowest p-gutter-md shadow-sm sm:p-gutter-lg">
+          <div className="mb-gutter-md flex items-center gap-gutter-sm">
+            <span className="flex h-10 w-10 items-center justify-center rounded-full bg-fresh-tint text-light-primary">
+              <Store className="h-5 w-5" />
+            </span>
+            <div>
+              <h2 className="font-headline text-title-lg text-light-on-surface">
+                Stall Profile &amp; UPI
+              </h2>
+              <p className="font-body text-body-sm text-light-on-surface-variant">
+                Direct payments and order slot capacity
+              </p>
+            </div>
+          </div>
+
+          <form onSubmit={handleSave} className="space-y-gutter-md">
+            <div>
+              <label className="mb-1 block font-label text-label-md text-light-on-surface">
+                Direct UPI ID
+              </label>
+              <input
+                value={upiId}
+                onChange={(e) => setUpiId(e.target.value)}
+                placeholder="yourstall@upi"
+                className="input-stitch font-mono"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block font-label text-label-md text-light-on-surface">
+                Orders per Pickup Slot
+              </label>
+              <input
+                type="number"
+                min={1}
+                max={100}
+                value={slotCapacity}
+                onChange={(e) => setSlotCapacity(e.target.value)}
+                className="input-stitch tabular-nums"
+              />
+            </div>
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <button type="submit" disabled={saving} className="btn-stitch-primary">
+                {saving ? 'Saving...' : 'Save Settings'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowQr(true)}
+                className="btn-stitch-tertiary"
+              >
+                <QrCode className="h-4 w-4" /> Print Stall QR Standee
+              </button>
+            </div>
+          </form>
+        </section>
+
+        {/* Rain Protocol & Emergency Close */}
+        <section className="flex flex-col gap-gutter-md rounded-lg border border-light-outline-variant/60 bg-light-surface-container-lowest p-gutter-md shadow-sm sm:p-gutter-lg">
+          <div className="flex items-center gap-gutter-sm">
+            <span className="flex h-10 w-10 items-center justify-center rounded-full bg-warm-tint text-light-secondary">
+              <CloudRain className="h-5 w-5" />
+            </span>
+            <div>
+              <h2 className="font-headline text-title-lg text-light-on-surface">
+                Rain Protocol &amp; Safety
+              </h2>
+              <p className="font-body text-body-sm text-light-on-surface-variant">
+                Quickly pause orders or switch to sheltered pickup
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+            {[
+              { id: 'NORMAL', label: 'Normal Open' },
+              { id: 'SHELTER_DROP', label: 'Shelter Drop' },
+              { id: 'PAUSED_RAIN', label: 'Pause (Rain)' },
+            ].map((mode) => (
+              <button
+                key={mode.id}
+                type="button"
+                onClick={() => handleRainMode(mode.id)}
+                className={`rounded-full px-3 py-2.5 font-label text-label-md transition-colors ${
+                  stall.rain_mode === mode.id
+                    ? mode.id === 'PAUSED_RAIN'
+                      ? 'bg-light-secondary text-light-on-secondary'
+                      : 'bg-light-primary text-light-on-primary'
+                    : 'border border-light-outline-variant bg-light-surface-container-low text-light-on-surface hover:bg-fresh-tint'
+                }`}
+              >
+                {mode.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="mt-2 border-t border-light-surface-container pt-gutter-md">
+            <button
+              type="button"
+              onClick={handleEmergencyClose}
+              className={`flex w-full items-center justify-center gap-2 rounded-full px-4 py-3 font-label text-label-lg ${
+                stall.emergency_closed
+                  ? 'bg-light-primary text-light-on-primary'
+                  : 'bg-light-error-container text-light-on-error-container hover:opacity-90'
+              }`}
+            >
+              <AlertOctagon className="h-5 w-5" />
+              {stall.emergency_closed ? 'Reopen Stall Now' : 'Emergency Close Stall'}
+            </button>
+          </div>
+        </section>
+      </div>
+
+      {showQr && (
+        <QrStandeeModal
+          stall={{
+            id: stall.id,
+            name: stall.name,
+            landmark: stall.landmark || '',
+            upiId: stall.upi_id || '',
+            category: stall.category === 'POPUP_BOWLS' ? 'popup' : 'budget',
+          }}
+          onClose={() => setShowQr(false)}
+        />
+      )}
+    </>
+  );
+}

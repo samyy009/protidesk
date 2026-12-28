@@ -1,0 +1,128 @@
+import React, { useEffect, useState } from 'react';
+import { Outlet, useLocation, useNavigate } from 'react-router-dom';
+import {
+  BarChart3,
+  ClipboardCheck,
+  LayoutDashboard,
+  Leaf,
+  Map,
+  ReceiptText,
+  Recycle,
+  Settings,
+  ShieldCheck,
+  Store,
+  Users,
+} from 'lucide-react';
+import DashboardShell from '../../components/dashboard/DashboardShell';
+import { signOutAccount } from '../../services/authService';
+import { fetchAdminOverviewData } from '../../services/dashboardService';
+
+const ROUTE_META = {
+  '/admin': {
+    title: 'Marketplace Overview',
+    subtitle: 'Operations · Live Supabase snapshot',
+  },
+  '/admin/applications': {
+    title: 'Partner Applications',
+    subtitle: 'Verify FSSAI details and onboard new local food vendors',
+  },
+  '/admin/partners': {
+    title: 'Manage Partners & Stalls',
+    subtitle: 'Monitor registered food partners, stall status, hygiene, and availability',
+  },
+  '/admin/stalls': {
+    title: 'Manage Stalls',
+    subtitle: 'Monitor stall availability, QR standees, and operational check-ins',
+  },
+  '/admin/orders': {
+    title: 'Orders Management',
+    subtitle: 'Track live marketplace orders across all vendors and zones',
+  },
+  '/admin/hygiene': {
+    title: 'Hygiene & Compliance',
+    subtitle: 'Daily stall checklists, uploaded hygiene photos, and inspection records',
+  },
+  '/admin/waste': {
+    title: 'Waste Monitoring',
+    subtitle: 'Track perishable surplus, clear-out discounts, and daily waste reduction',
+  },
+  '/admin/zones': {
+    title: 'Zone Management',
+    subtitle: 'Coverage areas, active stalls, and hyperlocal stall density',
+  },
+  '/admin/analytics': {
+    title: 'Platform Analytics',
+    subtitle: 'Revenue trends, buyer growth, partner performance, and category demand',
+  },
+  '/admin/settings': {
+    title: 'Admin Settings',
+    subtitle: 'Administrator profile, platform controls, and database readiness',
+  },
+};
+
+export default function AdminLayout({ adminUser, onLogoutComplete }) {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [pendingAppsCount, setPendingAppsCount] = useState(0);
+  const [headerActions, setHeaderActions] = useState(null);
+
+  useEffect(() => {
+    let active = true;
+    fetchAdminOverviewData()
+      .then((res) => {
+        if (active) setPendingAppsCount(res.metrics.pendingApplications || 0);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [location.pathname]);
+
+  useEffect(() => {
+    setHeaderActions(null);
+  }, [location.pathname]);
+
+  const meta = ROUTE_META[location.pathname] || ROUTE_META['/admin'];
+
+  const navItems = [
+    { to: '/admin', label: 'Overview', icon: LayoutDashboard, end: true },
+    {
+      to: '/admin/applications',
+      label: 'Partner Applications',
+      icon: ClipboardCheck,
+      badge: pendingAppsCount,
+    },
+    { to: '/admin/partners', label: 'Manage Partners', icon: Users },
+    { to: '/admin/stalls', label: 'Manage Stalls', icon: Store },
+    { to: '/admin/orders', label: 'Orders', icon: ReceiptText },
+    { to: '/admin/hygiene', label: 'Hygiene & Compliance', icon: ShieldCheck },
+    { to: '/admin/waste', label: 'Waste Monitoring', icon: Recycle },
+    { to: '/admin/zones', label: 'Zone Management', icon: Map },
+    { to: '/admin/analytics', label: 'Analytics', icon: BarChart3 },
+    { to: '/admin/settings', label: 'Settings', icon: Settings },
+  ];
+
+  const handleLogout = async () => {
+    await signOutAccount();
+    onLogoutComplete?.();
+    navigate('/login', { replace: true });
+  };
+
+  return (
+    <DashboardShell
+      portalLabel="Admin Panel"
+      portalAccent="primary"
+      brandIcon={Leaf}
+      brandTo="/admin"
+      navItems={navItems}
+      pageTitle={meta.title}
+      pageSubtitle={meta.subtitle}
+      headerActions={headerActions}
+      profileName={adminUser?.name || 'Platform Admin'}
+      profileSubtitle="Platform Admin"
+      onLogout={handleLogout}
+    >
+      <Outlet context={{ adminUser, setHeaderActions, setPendingAppsCount }} />
+    </DashboardShell>
+  );
+}
