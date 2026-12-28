@@ -47,6 +47,9 @@ jobs:
               reviewers.push('samyy009');
             } else if (author.toLowerCase() === 'samyy009') {
               reviewers.push('NandeeshMN');
+            } else {
+              // External contributor fork PRs default to repo owner review
+              reviewers.push('samyy009');
             }
 
             if (reviewers.length > 0) {
@@ -73,8 +76,19 @@ jobs:
             if (names.some((n) => n.startsWith('src/pages/') || n.startsWith('src/components/') || n.endsWith('.css'))) {
               labels.add('frontend');
             }
-            if (names.some((n) => n.startsWith('supabase/') || n.startsWith('src/services/') || n.startsWith('scripts/'))) {
+            if (
+              names.some(
+                (n) =>
+                  n.startsWith('supabase/') ||
+                  n.startsWith('src/services/') ||
+                  n.startsWith('src/data/') ||
+                  n.startsWith('scripts/')
+              )
+            ) {
               labels.add('backend');
+            }
+            if (names.some((n) => n.endsWith('.md'))) {
+              labels.add('documentation');
             }
             if (names.some((n) => n.startsWith('.github/'))) {
               labels.add('automation');

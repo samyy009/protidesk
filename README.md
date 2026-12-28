@@ -9,7 +9,7 @@ A **₹0-budget, pure-connector Progressive Web App (PWA)** connecting busy **5-
 ## Finalized ₹0 Tech Stack
 | Layer | Choice | Version / Plan |
 | --- | --- | --- |
-| **Runtime** | Node.js | `>= 18.0.0` |
+| **Runtime** | Node.js | `>= 22.0.0` |
 | **Frontend & Build** | React + Vite | `react ^18.3.1`, `vite ^6.0.3` |
 | **Styling & Icons** | Tailwind CSS + Lucide | `tailwindcss ^3.4.16`, `lucide-react ^0.460.0` |
 | **Routing** | React Router | `react-router-dom ^7.18.8` |
@@ -43,10 +43,11 @@ npm install
 npm run dev
 ```
 
-To test the production build:
+To verify builds and automated backend checks:
 ```bash
 npm run build
-npm run preview
+node scripts/verify-schema.mjs
+node scripts/test-backend.mjs
 ```
 
 ---
@@ -55,9 +56,10 @@ npm run preview
 1. Create a free project at [supabase.com](https://supabase.com).
 2. Open **SQL Editor → New Query**, paste the full contents of [`supabase/schema.sql`](supabase/schema.sql), and click **Run**.
    - Enables `postgis` and `pgcrypto`
-   - Creates `users`, `zones`, `stalls`, `menu_items`, `routine_passes`, `orders`, and `daily_inventory_logs`
-   - Adds RPC functions: `get_nearby_stalls(user_lat, user_lng, radius_meters)` and `handle_rain_rollover(target_stall_id)`
+   - Creates `users`, `zones`, `stalls`, `menu_items`, `routine_passes`, `orders`, and `daily_inventory_logs` with FK/RLS indexes and server anti-tampering triggers (`guard_user_role`, `guard_stall_approval`)
+   - Adds RPC functions: `get_nearby_stalls`, `handle_rain_rollover` (once-daily IST guard), `place_express_order`, `cancel_order_and_restore_stock`, and `buyer_ping`
    - Enables Row Level Security (RLS) policies and Realtime publication on `stalls`, `menu_items`, `orders`, `routine_passes`, and `zones`
+   - *(Upgrading an already-seeded DB? Run [`supabase/migrations/002_indexes_and_atomic_orders.sql`](supabase/migrations/002_indexes_and_atomic_orders.sql) directly!)*
 3. *(Optional)* Run [`supabase/migrations/automations.sql`](supabase/migrations/automations.sql) for `v_next_day_prep_forecast` and Dead-Man's Switch SQL helpers.
 4. *(Optional)* Run [`supabase/seed.sql`](supabase/seed.sql) to preload 3 sample stalls and 1 zone into PostgreSQL for multi-phone testing.
 5. *(Only for open multi-phone pilot testing without Auth login)* Run [`supabase/dev_demo_rls.sql`](supabase/dev_demo_rls.sql), and re-run `schema.sql` before public production launch.
@@ -100,6 +102,13 @@ git branch -M main
 git remote add origin https://github.com/samyy009/protidesk.git
 git push -u origin main
 ```
+
+---
+
+## Contributing & Help Wanted (Open Source)
+External contributors are welcome! You do **not** need `.env` keys or a Supabase account to contribute — ProtiDesk runs locally in `LOCAL` mode (`npm install && npm run dev`).
+1. Read [CONTRIBUTING.md](CONTRIBUTING.md) (**Fork → `feature/<task>` → Pull Request to `main`**, keeping the stack 100% free ₹0).
+2. Browse open discussions or pick an item from [Issue #2 (Help Wanted & Ideas)](https://github.com/samyy009/protidesk/issues/2).
 
 ---
 

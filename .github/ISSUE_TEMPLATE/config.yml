@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Contributor Discussion & Help Wanted Hub (Issue #2)
+    url: https://github.com/samyy009/protidesk/issues/2
+    about: Browse open suggestions (ghost/no-show deterrence, weak-4G offline PWA, RLS, tests)
+  - name: Contributor & Team Git Guide (CONTRIBUTING.md)
+    url: https://github.com/samyy009/protidesk/blob/main/CONTRIBUTING.md
+    about: Setup instructions (runs locally in 30 seconds without API keys) and PR rules
