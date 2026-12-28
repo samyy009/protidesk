@@ -1,27 +1,23 @@
 /**
  * Static Schema Integrity Guard for ProtiDesk PostgreSQL + PostGIS files.
- * Ensures supabase/schema.sql never regresses to dev_demo_rls.sql or loses critical tables/RPCs.
+ * Works from either repo root or frontend/ working directory.
  * Usage: node scripts/verify-schema.mjs
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const schemaPath = path.resolve(process.cwd(), 'supabase', 'schema.sql');
-const migrationPath = path.resolve(
-  process.cwd(),
-  'supabase',
-  'migrations',
-  '002_indexes_and_atomic_orders.sql'
-);
-const automationsPath = path.resolve(
-  process.cwd(),
-  'supabase',
-  'migrations',
-  'automations.sql'
-);
+const __filename = fileURLToPath(import.meta.url);
+const repoRoot = path.resolve(path.dirname(__filename), '..');
+const supabaseDir = path.join(repoRoot, 'backend', 'supabase');
+
+const schemaPath = path.join(supabaseDir, 'schema.sql');
+const migrationPath = path.join(supabaseDir, 'migrations', '002_indexes_and_atomic_orders.sql');
+const dashboardMigrationPath = path.join(supabaseDir, 'migrations', 'admin_partner_dashboards.sql');
+const automationsPath = path.join(supabaseDir, 'migrations', 'automations.sql');
 
 if (!fs.existsSync(schemaPath)) {
-  console.error('❌ Missing supabase/schema.sql');
+  console.error('❌ Missing backend/supabase/schema.sql');
   process.exit(1);
 }
 
@@ -29,7 +25,7 @@ const schemaSql = fs.readFileSync(schemaPath, 'utf8');
 
 if (/demo_open_/i.test(schemaSql)) {
   console.error(
-    '❌ CRITICAL: supabase/schema.sql contains dev_demo_rls demo policies! Keep demo policies strictly in supabase/dev_demo_rls.sql.'
+    '❌ CRITICAL: backend/supabase/schema.sql contains dev_demo_rls demo policies! Keep demo policies strictly in backend/supabase/dev_demo_rls.sql.'
   );
   process.exit(1);
 }
@@ -61,21 +57,22 @@ const requiredPatterns = [
 
 const missing = requiredPatterns.filter((rule) => !rule.regex.test(schemaSql));
 if (missing.length > 0) {
-  console.error('❌ supabase/schema.sql failed structural integrity check:');
+  console.error('❌ backend/supabase/schema.sql failed structural integrity check:');
   for (const m of missing) {
     console.error(`   - Missing ${m.label}`);
   }
   process.exit(1);
 }
 
-if (!fs.existsSync(migrationPath)) {
-  console.error('❌ Missing supabase/migrations/002_indexes_and_atomic_orders.sql');
-  process.exit(1);
-}
-
-if (!fs.existsSync(automationsPath)) {
-  console.error('❌ Missing supabase/migrations/automations.sql');
-  process.exit(1);
+for (const [name, p] of [
+  ['backend/supabase/migrations/002_indexes_and_atomic_orders.sql', migrationPath],
+  ['backend/supabase/migrations/admin_partner_dashboards.sql', dashboardMigrationPath],
+  ['backend/supabase/migrations/automations.sql', automationsPath],
+]) {
+  if (!fs.existsSync(p)) {
+    console.error(`❌ Missing ${name}`);
+    process.exit(1);
+  }
 }
 
 const automationsSql = fs.readFileSync(automationsPath, 'utf8');
@@ -87,7 +84,7 @@ const autoChecks = [
 ];
 const missingAuto = autoChecks.filter((rule) => !rule.regex.test(automationsSql));
 if (missingAuto.length > 0) {
-  console.error('❌ supabase/migrations/automations.sql failed integrity check:');
+  console.error('❌ backend/supabase/migrations/automations.sql failed integrity check:');
   for (const m of missingAuto) {
     console.error(`   - Missing ${m.label}`);
   }
@@ -96,5 +93,5 @@ if (missingAuto.length > 0) {
 
 const lineCount = schemaSql.split(/\r?\n/).length;
 console.log(
-  `✅ Schema integrity OK: supabase/schema.sql (${lineCount} lines, 7 tables, strict triggers, FK/RLS indexes, 5 RPCs, Realtime) + Migration 002 + automations.sql verified.`
+  `✅ Schema integrity OK: backend/supabase/schema.sql (${lineCount} lines, 7 tables, strict triggers, FK/RLS indexes, 5 RPCs, Realtime) + Migration 002 + admin_partner_dashboards.sql + automations.sql verified.`
 );

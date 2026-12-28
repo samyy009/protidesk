@@ -73,13 +73,25 @@ jobs:
             });
             const names = files.data.map((f) => f.filename);
             const labels = new Set();
-            if (names.some((n) => n.startsWith('src/pages/') || n.startsWith('src/components/') || n.endsWith('.css'))) {
+            if (
+              names.some(
+                (n) =>
+                  n.startsWith('frontend/src/pages/') ||
+                  n.startsWith('frontend/src/components/') ||
+                  n.startsWith('src/pages/') ||
+                  n.startsWith('src/components/') ||
+                  n.endsWith('.css')
+              )
+            ) {
               labels.add('frontend');
             }
             if (
               names.some(
                 (n) =>
+                  n.startsWith('backend/') ||
                   n.startsWith('supabase/') ||
+                  n.startsWith('frontend/src/services/') ||
+                  n.startsWith('frontend/src/data/') ||
                   n.startsWith('src/services/') ||
                   n.startsWith('src/data/') ||
                   n.startsWith('scripts/')

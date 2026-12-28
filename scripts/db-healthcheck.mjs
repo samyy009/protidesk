@@ -1,25 +1,40 @@
 /**
  * ProtiDesk Backend & Database Health Check + Supabase Free-Tier Keep-Alive Ping.
- * Usage: npm run db:health
- * Loads .env locally if present, or uses process.env in GitHub Actions.
+ * Usage: npm run db:health (from frontend/) or node scripts/db-healthcheck.mjs (from repo root)
+ * Loads frontend/.env or root .env locally if present, or uses process.env in GitHub Actions.
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { createClient } from '@supabase/supabase-js';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+
+const __filename = fileURLToPath(import.meta.url);
+const repoRoot = path.resolve(path.dirname(__filename), '..');
+const frontendPkgPath = path.join(repoRoot, 'frontend', 'package.json');
+
+const requireFromFrontend = fs.existsSync(frontendPkgPath)
+  ? createRequire(frontendPkgPath)
+  : createRequire(import.meta.url);
+const { createClient } = requireFromFrontend('@supabase/supabase-js');
 
 function loadEnvFileIfPresent() {
-  const envPath = path.resolve(process.cwd(), '.env');
-  if (!fs.existsSync(envPath)) return;
-  const raw = fs.readFileSync(envPath, 'utf8');
-  for (const line of raw.split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith('#')) continue;
-    const eq = trimmed.indexOf('=');
-    if (eq === -1) continue;
-    const key = trimmed.slice(0, eq).trim();
-    const val = trimmed.slice(eq + 1).trim();
-    if (!process.env[key]) {
-      process.env[key] = val;
+  const candidates = [
+    path.join(repoRoot, 'frontend', '.env'),
+    path.join(repoRoot, '.env'),
+  ];
+  for (const envPath of candidates) {
+    if (!fs.existsSync(envPath)) continue;
+    const raw = fs.readFileSync(envPath, 'utf8');
+    for (const line of raw.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith('#')) continue;
+      const eq = trimmed.indexOf('=');
+      if (eq === -1) continue;
+      const key = trimmed.slice(0, eq).trim();
+      const val = trimmed.slice(eq + 1).trim();
+      if (!process.env[key]) {
+        process.env[key] = val;
+      }
     }
   }
 }
@@ -32,7 +47,7 @@ const requireSecrets = process.env.REQUIRE_SUPABASE_SECRETS === 'true';
 
 if (!url || !anonKey || url.includes('your-project-id')) {
   console.log(
-    '⚠️  Supabase credentials not set in .env or GitHub Actions Secrets (VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY).'
+    '⚠️  Supabase credentials not set in frontend/.env, .env, or GitHub Actions Secrets (VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY).'
   );
   console.log(
     '   Add them in GitHub → Settings → Secrets and variables → Actions so the Keep-Alive cron pings your DB automatically.'
@@ -79,7 +94,7 @@ for (const target of rlsGuardedChecks) {
   }
 }
 
-// Also verify 500m PostGIS RPC stays responsive
+// Verify 500m PostGIS RPC stays responsive
 const rpcStart = Date.now();
 const { data: rpcData, error: rpcError } = await supabase.rpc('get_nearby_stalls', {
   user_lat: 12.936,
@@ -107,10 +122,21 @@ const { error: atomicProbeErr } = await supabase.rpc('place_express_order', {
 });
 if (atomicProbeErr && (atomicProbeErr.code === 'PGRST202' || atomicProbeErr.code === '42883')) {
   console.log(
-    'ℹ️  Migration 002 RPC (place_express_order) not yet applied in Supabase SQL Editor — run supabase/schema.sql or supabase/migrations/002_indexes_and_atomic_orders.sql when ready.'
+    'ℹ️  Migration 002 RPC (place_express_order) not yet applied in Supabase SQL Editor — run backend/supabase/schema.sql or backend/supabase/migrations/002_indexes_and_atomic_orders.sql when ready.'
   );
-} else {
+} else if (
+  !atomicProbeErr ||
+  atomicProbeErr.code === '42501' ||
+  /permission denied|insufficient_privilege|P0001|quantity|authentication|JWT/i.test(
+    atomicProbeErr.message || ''
+  )
+) {
   console.log('✅ Migration 002 RPC (place_express_order): installed & guarded');
+} else {
+  hasError = true;
+  console.error(
+    `❌ Migration 002 RPC (place_express_order): ${atomicProbeErr.message || 'Unknown error'}`
+  );
 }
 
 console.log(`Completed in ${Date.now() - startTotal}ms.`);

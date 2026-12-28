@@ -39,31 +39,33 @@ A **₹0-budget, pure-connector Progressive Web App (PWA)** connecting busy **5-
 
 ## Local Development
 ```bash
+cd frontend
 npm install
 npm run dev
 ```
 
 To verify builds and automated backend checks:
 ```bash
+cd frontend
 npm run build
-node scripts/verify-schema.mjs
-node scripts/test-backend.mjs
+node ../scripts/verify-schema.mjs
+node ../scripts/test-backend.mjs
 ```
 
 ---
 
 ## Free Supabase Setup (Live Multi-Phone PostgreSQL + PostGIS Sync)
 1. Create a free project at [supabase.com](https://supabase.com).
-2. Open **SQL Editor → New Query**, paste the full contents of [`supabase/schema.sql`](supabase/schema.sql), and click **Run**.
+2. Open **SQL Editor → New Query**, paste the full contents of [`backend/supabase/schema.sql`](backend/supabase/schema.sql), and click **Run**.
    - Enables `postgis` and `pgcrypto`
    - Creates `users`, `zones`, `stalls`, `menu_items`, `routine_passes`, `orders`, and `daily_inventory_logs` with FK/RLS indexes and server anti-tampering triggers (`guard_user_role`, `guard_stall_approval`)
    - Adds RPC functions: `get_nearby_stalls`, `handle_rain_rollover` (once-daily IST guard), `place_express_order`, `cancel_order_and_restore_stock`, and `buyer_ping`
    - Enables Row Level Security (RLS) policies and Realtime publication on `stalls`, `menu_items`, `orders`, `routine_passes`, and `zones`
-   - *(Upgrading an already-seeded DB? Run [`supabase/migrations/002_indexes_and_atomic_orders.sql`](supabase/migrations/002_indexes_and_atomic_orders.sql) directly!)*
-3. *(Optional)* Run [`supabase/migrations/automations.sql`](supabase/migrations/automations.sql) for `v_next_day_prep_forecast` and Dead-Man's Switch SQL helpers.
-4. *(Optional)* Run [`supabase/seed.sql`](supabase/seed.sql) to preload 3 sample stalls and 1 zone into PostgreSQL for multi-phone testing.
-5. *(Only for open multi-phone pilot testing without Auth login)* Run [`supabase/dev_demo_rls.sql`](supabase/dev_demo_rls.sql), and re-run `schema.sql` before public production launch.
-6. Copy `.env.example` to `.env` and fill in your Supabase keys:
+   - *(Upgrading an already-seeded DB? Run [`backend/supabase/migrations/002_indexes_and_atomic_orders.sql`](backend/supabase/migrations/002_indexes_and_atomic_orders.sql) and [`backend/supabase/migrations/admin_partner_dashboards.sql`](backend/supabase/migrations/admin_partner_dashboards.sql)!)*
+3. *(Optional)* Run [`backend/supabase/migrations/automations.sql`](backend/supabase/migrations/automations.sql) for `v_next_day_prep_forecast` and Dead-Man's Switch SQL helpers.
+4. *(Optional)* Run [`backend/supabase/seed.sql`](backend/supabase/seed.sql) to preload 3 sample stalls and 1 zone into PostgreSQL for multi-phone testing.
+5. *(Only for open multi-phone pilot testing without Auth login)* Run [`backend/supabase/dev_demo_rls.sql`](backend/supabase/dev_demo_rls.sql), and re-run `schema.sql` before public production launch.
+6. Copy `frontend/.env.example` to `frontend/.env` and fill in your Supabase keys:
    ```env
    VITE_SUPABASE_URL=https://your-project-id.supabase.co
    VITE_SUPABASE_ANON_KEY=your-public-anon-key
@@ -82,14 +84,14 @@ node scripts/test-backend.mjs
 ## Free Production Deployment (Vercel / Netlify)
 ### Option A: Vercel (Free Tier)
 1. Push this repo to `https://github.com/samyy009/protidesk`.
-2. Import the repo at [vercel.com/new](https://vercel.com/new).
+2. Import the repo at [vercel.com/new](https://vercel.com/new) and set **Root Directory** to `frontend`.
 3. Add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in Environment Variables (optional for demo mode).
-4. Click **Deploy**. `vercel.json` handles SPA routing so `/partner`, `/admin`, and `/stall/:id` never 404 on refresh.
+4. Click **Deploy**. `frontend/vercel.json` handles SPA routing so `/partner`, `/admin`, and `/stall/:id` never 404 on refresh.
 
 ### Option B: Netlify (Free Tier)
 1. Import `samyy009/protidesk` at [app.netlify.com](https://app.netlify.com).
-2. Build command: `npm run build` • Publish directory: `dist`.
-3. `public/_redirects` automatically handles SPA route refreshes.
+2. Base directory: `frontend` • Build command: `npm run build` • Publish directory: `frontend/dist`.
+3. `frontend/public/_redirects` automatically handles SPA route refreshes.
 
 ---
 
@@ -106,7 +108,7 @@ git push -u origin main
 ---
 
 ## Contributing & Help Wanted (Open Source)
-External contributors are welcome! You do **not** need `.env` keys or a Supabase account to contribute — ProtiDesk runs locally in `LOCAL` mode (`npm install && npm run dev`).
+External contributors are welcome! You do **not** need `.env` keys or a Supabase account to contribute — ProtiDesk runs locally in `LOCAL` mode (`cd frontend && npm install && npm run dev`).
 1. Read [CONTRIBUTING.md](CONTRIBUTING.md) (**Fork → `feature/<task>` → Pull Request to `main`**, keeping the stack 100% free ₹0).
 2. Browse open discussions or pick an item from [Issue #2 (Help Wanted & Ideas)](https://github.com/samyy009/protidesk/issues/2).
 

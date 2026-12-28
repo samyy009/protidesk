@@ -7,24 +7,24 @@
 *                                   @samyy009
 
 # Frontend UI / UX (@NandeeshMN owns, @samyy009 reviews & merges)
-/src/pages/                         @NandeeshMN
-/src/components/                    @NandeeshMN
-/src/i18n/                          @NandeeshMN
-/src/index.css                      @NandeeshMN
-/tailwind.config.js                 @NandeeshMN
-/index.html                         @NandeeshMN
-/public/                            @NandeeshMN
+/frontend/src/pages/                @NandeeshMN
+/frontend/src/components/           @NandeeshMN
+/frontend/src/i18n/                 @NandeeshMN
+/frontend/src/index.css             @NandeeshMN
+/frontend/tailwind.config.js        @NandeeshMN
+/frontend/index.html                @NandeeshMN
+/frontend/public/                   @NandeeshMN
 
 # Backend, PostgreSQL Database, Keep-Alive & Automation (@samyy009 owns)
-/supabase/                          @samyy009
-/src/services/                      @samyy009
-/src/data/                          @samyy009
-/src/utils/                         @samyy009
+/backend/                           @samyy009
+/frontend/src/services/             @samyy009
+/frontend/src/data/                 @samyy009
+/frontend/src/utils/                @samyy009
 /scripts/                           @samyy009
 /.github/                           @samyy009
 
 # Shared App Entry (both review)
-/src/App.jsx                        @samyy009 @NandeeshMN
-/src/main.jsx                       @samyy009 @NandeeshMN
-/package.json                       @samyy009 @NandeeshMN
-/vite.config.js                     @samyy009 @NandeeshMN
+/frontend/src/App.jsx               @samyy009 @NandeeshMN
+/frontend/src/main.jsx              @samyy009 @NandeeshMN
+/frontend/package.json              @samyy009 @NandeeshMN
+/frontend/vite.config.js            @samyy009 @NandeeshMN

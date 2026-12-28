@@ -1,11 +1,18 @@
 /**
  * ProtiDesk Backend & Service Layer Unit Tests (Zero external dependencies, runs offline in CI).
- * Verifies authService SHA-256 local auth, offlineSync queue resilience, automationEngine rules,
- * and supabaseClient local fallbacks & DB mappers.
+ * Resolves Vite & frontend/src/* cleanly whether executed from repo root or frontend/.
  * Usage: node scripts/test-backend.mjs
  */
 import assert from 'node:assert/strict';
-import { createServer } from 'vite';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+
+const __filename = fileURLToPath(import.meta.url);
+const repoRoot = path.resolve(path.dirname(__filename), '..');
+const frontendDir = path.join(repoRoot, 'frontend');
+const requireFromFrontend = createRequire(path.join(frontendDir, 'package.json'));
+const { createServer } = requireFromFrontend('vite');
 
 function createMemoryStorage() {
   const map = new Map();
@@ -20,7 +27,10 @@ function createMemoryStorage() {
 globalThis.localStorage = createMemoryStorage();
 
 const server = await createServer({
-  envDir: './scripts', // Isolate from local .env so LOCAL fallback paths run deterministically
+  root: frontendDir,
+  configFile: path.join(frontendDir, 'vite.config.js'),
+  envDir: path.join(repoRoot, 'scripts'), // Isolate from local .env so LOCAL fallback paths run deterministically
+  optimizeDeps: { noDiscovery: true, entries: [] },
   server: { middlewareMode: true },
   appType: 'custom',
 });
@@ -34,7 +44,18 @@ try {
   const weather = await server.ssrLoadModule('/src/services/weatherService.js');
   const mock = await server.ssrLoadModule('/src/data/mockStalls.js');
 
-  // 1. authService: SHA-256 local demo hashing, duplicate guard, password check, legacy support
+  // 1. authService: SHA-256 local demo hashing, legacy login, unified PR #6 access exports
+  for (const fn of [
+    'loginAdmin',
+    'loginPartner',
+    'registerPartnerApplication',
+    'fetchTrustedAccessProfile',
+    'verifyTrustedSession',
+    'signOutAccount',
+  ]) {
+    assert.equal(typeof auth[fn], 'function', `Missing authService.${fn}`);
+  }
+
   const reg = await auth.registerBuyerAccount({
     fullName: 'Rohan Gym',
     phone: '9876543210',
@@ -75,7 +96,6 @@ try {
     /already exists/
   );
 
-  // Legacy plaintext compatibility
   storedAccounts.push({
     id: 'legacy-1',
     phone: '9000000099',
@@ -97,7 +117,7 @@ try {
   assert.match(resetMsg, /local demo mode/i);
   console.log('✅ authService tests passed');
 
-  // 2. offlineSync: retry partial failures cleanly without dropping queued vendor taps
+  // 2. offlineSync: retry, mid-flush preservation (@Lz020316), & concurrency lock
   offline.clearOfflineQueue();
   offline.enqueueOfflineAction({ type: 'STOCK', itemId: 'item-1', nextStock: 19 });
   offline.enqueueOfflineAction({ type: 'ORDER_PICKED_UP', orderId: 'ord-2' });
@@ -112,7 +132,7 @@ try {
   assert.equal(flushRes.remaining.length, 1);
   assert.equal(flushRes.remaining[0].type, 'ORDER_PICKED_UP');
 
-  // Issue #2 regression (@Lz020316): enqueue B while A is pending, resolve A -> [B] remains
+  // Mid-flush enqueue when A resolves -> [B] remains
   offline.clearOfflineQueue();
   offline.enqueueOfflineAction({ type: 'ORDER_PICKED_UP', orderId: 'ord-A' });
   let releaseA;
@@ -131,7 +151,7 @@ try {
   assert.equal(offline.getOfflineQueue().length, 1);
   assert.equal(offline.getOfflineQueue()[0].nextStock, 4);
 
-  // Issue #2 regression (@Lz020316): enqueue B while A is pending, reject A -> [A, B] remain
+  // Mid-flush enqueue when A rejects -> [A, B] remain and next flush replays both
   offline.clearOfflineQueue();
   offline.enqueueOfflineAction({ type: 'ORDER_PICKED_UP', orderId: 'ord-A2' });
   let rejectA;
@@ -157,7 +177,7 @@ try {
   assert.deepEqual(replayed, ['ord-A2', 'item-1']);
   assert.equal(offline.getOfflineQueue().length, 0);
 
-  // Concurrent flush guard (e.g., window.online + manual Retry at same time)
+  // Concurrent flush guard
   offline.clearOfflineQueue();
   offline.enqueueOfflineAction({ type: 'STOCK_UPDATE', itemId: 'item-1', nextStock: 7 });
   let execCalls = 0;
@@ -180,9 +200,8 @@ try {
   assert.equal(offline.getOfflineQueue().length, 0);
   console.log('✅ offlineSync queue resilience & mid-flush regression tests passed');
 
-  // 3. automationEngine: Clear-Out, Dead-Man's Switch, Hygiene Renewal & Prep Forecast
+  // 3. automationEngine
   const now = new Date(2026, 11, 28, 10, 0, 0);
-
   const clearOut = auto.evaluateClearOutSuggestion(
     {
       isOpen: true,
@@ -220,7 +239,7 @@ try {
   assert.equal(forecast.recommendedTotal, 9);
   console.log('✅ automationEngine logic tests passed');
 
-  // 4. supabaseClient: LOCAL mode safety & DB row mappers
+  // 4. supabaseClient LOCAL mode safety & DB mappers
   assert.equal(sb.isSupabaseConfigured, false);
   const dummyOrder = {
     id: sb.generateUuid(),
@@ -256,7 +275,7 @@ try {
   assert.equal(mappedPass.stallName, 'Raju Cart');
   console.log('✅ supabaseClient fallback & mapper tests passed');
 
-  // 5. mockStalls integrity: unique stall IDs, unique item IDs, matching INITIAL_ORDERS/PASSES
+  // 5. mockStalls integrity
   const stallIds = new Set(mock.INITIAL_STALLS.map((s) => s.id));
   assert.equal(stallIds.size, mock.INITIAL_STALLS.length);
   const allItems = mock.INITIAL_STALLS.flatMap((s) => s.items);
@@ -277,7 +296,7 @@ try {
   }
   console.log('✅ mockStalls referential & unique ID checks passed');
 
-  // 6. realtimeService & weatherService: local status, 5-min cache hit, and timeout fallback
+  // 6. realtimeService & weatherService
   let rtStatus = null;
   const unsub = rt.subscribeToProtiDeskRealtime({
     onStatus: (s) => {

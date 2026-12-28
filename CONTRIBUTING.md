@@ -7,8 +7,8 @@
 ## Role Split (Core Team)
 | Developer | Owns | Responsibilities |
 | --- | --- | --- |
-| **`@NandeeshMN`** | **UI / UX Frontend** | `src/pages/*`, `src/components/*`, `src/i18n/*`, `src/index.css`, Tailwind polish |
-| **`@samyy009`** *(Owner)* | **Database, Backend & Keep-Alive** | `supabase/*`, `src/services/*`, `src/data/*`, `scripts/*`, RLS security, DB health, **reviews & merges PRs into `main`** |
+| **`@NandeeshMN`** | **UI / UX Frontend** | `frontend/src/pages/*`, `frontend/src/components/*`, `frontend/src/i18n/*`, `frontend/src/index.css`, Tailwind polish |
+| **`@samyy009`** *(Owner)* | **Database, Backend & Keep-Alive** | `backend/supabase/*`, `frontend/src/services/*`, `frontend/src/data/*`, `scripts/*`, RLS security, DB health, **reviews & merges PRs into `main`** |
 
 ---
 
@@ -17,7 +17,7 @@
 # Core team: clone https://github.com/samyy009/protidesk.git
 # External contributors: clone YOUR fork URL instead
 git clone <repo-or-fork-url>
-cd protidesk
+cd protidesk/frontend
 npm install
 npm run dev
 ```
@@ -84,6 +84,6 @@ git push -u origin feature/your-task-name
 | Action | Command |
 | --- | --- |
 | Run offline backend, queue & schema tests | `node scripts/verify-schema.mjs && node scripts/test-backend.mjs` |
-| Check live Supabase DB & PostGIS health (requires `.env`) | `npm run db:health` |
-| Auto stash → pull `main` → branch → build → push → PR | `npm run ship -- -Task "my-task" -Message "feat: ..."` |
-| Local production build verification | `npm run build` |
+| Check live Supabase DB & PostGIS health (requires `frontend/.env` or `.env`) | `cd frontend && npm run db:health` |
+| Auto stash → pull `main` → branch → build → push → PR | `cd frontend && npm run ship -- -Task "my-task" -Message "feat: ..."` |
+| Local production build verification | `cd frontend && npm run build` |
