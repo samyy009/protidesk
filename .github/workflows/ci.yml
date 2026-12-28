@@ -41,7 +41,7 @@ jobs:
           node --check scripts/test-backend.mjs
           node scripts/verify-schema.mjs
           node scripts/test-backend.mjs
-          for f in src/services/*.js; do node --check "$f"; done
+          for f in src/services/*.js src/data/*.js; do node --check "$f"; done
 
       - name: Verify PWA and SPA routing files in dist
         run: |

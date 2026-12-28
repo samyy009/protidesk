@@ -30,6 +30,9 @@ try {
   const offline = await server.ssrLoadModule('/src/services/offlineSync.js');
   const auto = await server.ssrLoadModule('/src/services/automationEngine.js');
   const sb = await server.ssrLoadModule('/src/services/supabaseClient.js');
+  const rt = await server.ssrLoadModule('/src/services/realtimeService.js');
+  const weather = await server.ssrLoadModule('/src/services/weatherService.js');
+  const mock = await server.ssrLoadModule('/src/data/mockStalls.js');
 
   // 1. authService: SHA-256 local demo hashing, duplicate guard, password check, legacy support
   const reg = await auth.registerBuyerAccount({
@@ -185,6 +188,71 @@ try {
   assert.equal(mappedPass.rolloverDaysAdded, 1);
   assert.equal(mappedPass.stallName, 'Raju Cart');
   console.log('✅ supabaseClient fallback & mapper tests passed');
+
+  // 5. mockStalls integrity: unique stall IDs, unique item IDs, matching INITIAL_ORDERS/PASSES
+  const stallIds = new Set(mock.INITIAL_STALLS.map((s) => s.id));
+  assert.equal(stallIds.size, mock.INITIAL_STALLS.length);
+  const allItems = mock.INITIAL_STALLS.flatMap((s) => s.items);
+  const itemIds = new Set(allItems.map((i) => i.id));
+  assert.equal(itemIds.size, allItems.length);
+  for (const item of allItems) {
+    assert.ok(item.price > 0, `Invalid price on ${item.id}`);
+    assert.ok(item.unitCost > 0 && item.unitCost < item.price, `Invalid unitCost on ${item.id}`);
+  }
+  for (const ord of mock.INITIAL_ORDERS) {
+    const st = mock.INITIAL_STALLS.find((s) => s.id === ord.stallId);
+    assert.ok(st, `Missing stall ${ord.stallId} for order ${ord.id}`);
+    const it = st.items.find((i) => i.id === ord.itemId);
+    assert.ok(it && it.name === ord.itemName, `Mismatched item on order ${ord.id}`);
+  }
+  for (const p of mock.INITIAL_PASSES) {
+    assert.ok(stallIds.has(p.stallId), `Missing stall ${p.stallId} on pass ${p.id}`);
+  }
+  console.log('✅ mockStalls referential & unique ID checks passed');
+
+  // 6. realtimeService & weatherService: local status, 5-min cache hit, and timeout fallback
+  let rtStatus = null;
+  const unsub = rt.subscribeToProtiDeskRealtime({
+    onStatus: (s) => {
+      rtStatus = s;
+    },
+  });
+  assert.equal(rtStatus, 'LOCAL');
+  assert.equal(typeof unsub, 'function');
+  unsub();
+
+  const origFetch = globalThis.fetch;
+  let fetchCalls = 0;
+  try {
+    weather.clearWeatherCache();
+    globalThis.fetch = async () => {
+      fetchCalls += 1;
+      return {
+        ok: true,
+        json: async () => ({
+          current: { precipitation: 1.4, weather_code: 61, temperature_2m: 22.5 },
+          hourly: { precipitation_probability: new Array(24).fill(80) },
+        }),
+      };
+    };
+    const w1 = await weather.checkRainStatus(12.9719, 77.6412);
+    const w2 = await weather.checkRainStatus(12.9721, 77.6414);
+    assert.equal(w1.isRaining, true);
+    assert.equal(w1.rainModeRecommended, true);
+    assert.equal(w2.precipitation, 1.4);
+    assert.equal(fetchCalls, 1);
+
+    weather.clearWeatherCache();
+    globalThis.fetch = async () => {
+      throw new Error('Network offline');
+    };
+    const wErr = await weather.checkRainStatus(12.9719, 77.6412);
+    assert.equal(wErr.isRaining, false);
+    assert.equal(wErr.rainModeRecommended, false);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+  console.log('✅ realtimeService & weatherService cache/fallback tests passed');
 } finally {
   await server.close();
 }
