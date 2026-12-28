@@ -36,11 +36,16 @@ jobs:
 
       - name: Security & Syntax Check (no .env committed)
         run: |
-          if [ -n "$(git ls-files .env .env.local)" ]; then
+          if [ -n "$(git ls-files .env .env.local ../.env ../.env.local)" ]; then
             echo "ERROR: .env secrets file was committed!"
             exit 1
           fi
           node --check ../scripts/db-healthcheck.mjs
+          node --check ../scripts/verify-schema.mjs
+          node --check ../scripts/test-backend.mjs
+          node ../scripts/verify-schema.mjs
+          node ../scripts/test-backend.mjs
+          for f in src/services/*.js src/data/*.js; do node --check "$f"; done
 
       - name: Verify PWA and SPA routing files in dist
         run: |

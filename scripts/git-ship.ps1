@@ -54,16 +54,23 @@ if ($stashed) {
   }
 }
 
-Write-Host "2. Running production build check (npm run build)..." -ForegroundColor Cyan
-npm run build
-if ($LASTEXITCODE -ne 0) {
+Write-Host "2. Running production build check (frontend/ npm run build)..." -ForegroundColor Cyan
+$repoRoot = Split-Path -Parent $PSScriptRoot
+Push-Location (Join-Path $repoRoot 'frontend')
+try {
+  npm run build
+  $buildExit = $LASTEXITCODE
+} finally {
+  Pop-Location
+}
+if ($buildExit -ne 0) {
   Write-Error "Build failed. Fix errors before pushing a Pull Request."
   exit 1
 }
 
 Write-Host "3. Staging changes safely (blocking .env / .agents)..." -ForegroundColor Cyan
 git add -A
-git reset -- .env .env.local .agents skills-lock.json 2>$null | Out-Null
+git reset -- .env .env.local frontend/.env frontend/.env.local .agents skills-lock.json 2>$null | Out-Null
 
 $staged = git diff --cached --name-only
 if (-not $staged) {

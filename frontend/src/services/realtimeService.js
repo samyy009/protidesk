@@ -1,7 +1,7 @@
 import { supabase, isSupabaseConfigured } from './supabaseClient';
 
 /**
- * Subscribes to Supabase Realtime changes for stalls, menu_items, orders, and routine_passes.
+ * Subscribes to Supabase Realtime changes for stalls, menu_items, orders, routine_passes, and zones.
  * Gracefully no-ops when running in local/offline mock mode.
  */
 export function subscribeToProtiDeskRealtime({
@@ -9,8 +9,9 @@ export function subscribeToProtiDeskRealtime({
   onMenuItemChange,
   onOrderChange,
   onPassChange,
+  onZoneChange,
   onStatus,
-}) {
+} = {}) {
   if (!isSupabaseConfigured || !supabase) {
     if (onStatus) onStatus('LOCAL');
     return () => {};
@@ -38,9 +39,21 @@ export function subscribeToProtiDeskRealtime({
       { event: '*', schema: 'public', table: 'routine_passes' },
       (payload) => onPassChange && onPassChange(payload)
     )
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'zones' },
+      (payload) => onZoneChange && onZoneChange(payload)
+    )
     .subscribe((status) => {
-      if (onStatus) {
-        onStatus(status === 'SUBSCRIBED' ? 'LIVE' : status);
+      if (!onStatus) return;
+      if (status === 'SUBSCRIBED') {
+        onStatus('LIVE');
+      } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+        onStatus('ERROR');
+      } else if (status === 'CLOSED') {
+        onStatus('LOCAL');
+      } else {
+        onStatus(status);
       }
     });
 

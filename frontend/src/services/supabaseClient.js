@@ -121,6 +121,7 @@ export function mapDbPassToUi(row, stalls = []) {
     planType: row.plan_type,
     title: row.plan_type === 'GYM_6DAY' ? '6-Day Gym Pass' : '5-Day Office Pass',
     stallId: row.stall_id,
+    menuItemId: row.menu_item_id || null,
     stallName: stall?.name || 'Local Stall',
     slot: row.pickup_slot || '08:30 AM',
     totalDays: row.total_days ?? (row.plan_type === 'GYM_6DAY' ? 6 : 5),
@@ -177,21 +178,46 @@ export async function fetchInitialProtiDeskData() {
 
 /**
  * Ensure authenticated Supabase user has a matching row in public.users for RLS.
+ * Preserves existing server-assigned roles (e.g., ADMIN) and blocks client role escalation.
  */
 export async function upsertAppUserProfile(authUser, role = 'BUYER', routineMode = 'OFFICE_5DAY') {
   if (!supabase || !authUser?.id) return null;
+
+  const requestedSafeRole = role === 'VENDOR' ? 'VENDOR' : 'BUYER';
+  const fallbackName = authUser.email ? authUser.email.split('@')[0] : 'ProtiDesk User';
+
+  const { data: existing, error: selectErr } = await supabase
+    .from('users')
+    .select('id, role')
+    .eq('auth_uid', authUser.id)
+    .maybeSingle();
+
+  if (selectErr) throw selectErr;
+
+  if (existing) {
+    const { data, error } = await supabase
+      .from('users')
+      .update({
+        email: authUser.email || null,
+        full_name: fallbackName,
+        routine_mode: routineMode,
+      })
+      .eq('auth_uid', authUser.id)
+      .select()
+      .single();
+    if (error) throw error;
+    return data;
+  }
+
   const { data, error } = await supabase
     .from('users')
-    .upsert(
-      {
-        auth_uid: authUser.id,
-        email: authUser.email,
-        full_name: authUser.email ? authUser.email.split('@')[0] : 'ProtiDesk User',
-        role,
-        routine_mode: routineMode,
-      },
-      { onConflict: 'auth_uid' }
-    )
+    .insert({
+      auth_uid: authUser.id,
+      email: authUser.email || null,
+      full_name: fallbackName,
+      role: requestedSafeRole,
+      routine_mode: routineMode,
+    })
     .select()
     .single();
   if (error) throw error;
@@ -219,6 +245,85 @@ export async function insertOrderToSupabase(order) {
   return { skipped: false };
 }
 
+/**
+ * Atomically check slot capacity, decrement daily_stock, and create an order in Postgres.
+ * Falls back cleanly to table insert if Migration 002 RPC is not yet deployed.
+ */
+export async function placeOrderAtomicInSupabase(order) {
+  if (!supabase) return { skipped: true };
+  const { data, error } = await supabase.rpc('place_express_order', {
+    p_order_id: order.id,
+    p_stall_id: order.stallId,
+    p_menu_item_id: order.itemId,
+    p_pickup_code: order.code,
+    p_slot_time: order.slot,
+    p_quantity: order.qty || 1,
+    p_routine_type: order.routineType || '5-Day Office',
+    p_customizations: Array.isArray(order.customizations) ? order.customizations : [],
+    p_payment_status: order.paymentStatus || 'PAY_AT_PICKUP',
+  });
+
+  if (error) {
+    const missingRpc = error.code === 'PGRST202' || error.code === '42883';
+    if (missingRpc) {
+      await insertOrderToSupabase(order);
+      return { skipped: false, fallback: true };
+    }
+    throw error;
+  }
+
+  return { skipped: false, fallback: false, result: data };
+}
+
+/**
+ * Atomically cancel an unpicked order and return trays to live stock.
+ */
+export async function cancelOrderAtomicInSupabase(orderId) {
+  if (!supabase) return { skipped: true };
+  const { data, error } = await supabase.rpc('cancel_order_and_restore_stock', {
+    p_order_id: orderId,
+  });
+
+  if (error) {
+    const missingRpc = error.code === 'PGRST202' || error.code === '42883';
+    if (missingRpc) {
+      await syncOrderStatusToSupabase(orderId, 'CANCELLED');
+      return { skipped: false, fallback: true };
+    }
+    throw error;
+  }
+
+  return { skipped: false, fallback: false, result: data };
+}
+
+/**
+ * Record seasonal prepared vs. sold inventory logs for Next-Day Prep Forecast views.
+ */
+export async function logDailyInventoryToSupabase({
+  stallId,
+  menuItemId,
+  season = 'SUMMER',
+  weatherCondition = 'CLEAR',
+  preparedQty = 0,
+  soldQty = 0,
+  unsoldSavedClearout = 0,
+  logDate,
+}) {
+  if (!supabase) return { skipped: true };
+  const { error } = await supabase.from('daily_inventory_logs').insert({
+    stall_id: stallId,
+    menu_item_id: menuItemId,
+    log_date: logDate || new Date().toISOString().slice(0, 10),
+    season,
+    weather_condition: weatherCondition,
+    prepared_qty: Math.max(0, preparedQty),
+    sold_qty: Math.max(0, soldQty),
+    unsold_saved_clearout: Math.max(0, unsoldSavedClearout),
+  });
+  if (error) throw error;
+  return { skipped: false };
+}
+
 export async function updateOrderInSupabase(orderId, patch) {
   if (!supabase) return { skipped: true };
   const { error } = await supabase.from('orders').update(patch).eq('id', orderId);
@@ -226,11 +331,36 @@ export async function updateOrderInSupabase(orderId, patch) {
   return { skipped: false };
 }
 
+/**
+ * Safely send a buyer 2-mins-away ping or direct UPI CLAIMED_PAID flag via RPC.
+ * Falls back cleanly to table update in open demo mode if Migration 002 is not yet applied.
+ */
+export async function sendBuyerPingInSupabase(orderId, claimPaid = false) {
+  if (!supabase) return { skipped: true };
+  const { error } = await supabase.rpc('buyer_ping', {
+    p_order_id: orderId,
+    p_claim_paid: Boolean(claimPaid),
+  });
+
+  if (error) {
+    const missingRpc = error.code === 'PGRST202' || error.code === '42883';
+    if (missingRpc) {
+      const patch = claimPaid ? { payment_status: 'CLAIMED_PAID' } : { two_mins_away: true };
+      await updateOrderInSupabase(orderId, patch);
+      return { skipped: false, fallback: true };
+    }
+    throw error;
+  }
+
+  return { skipped: false, fallback: false };
+}
+
 export async function insertRoutinePassToSupabase(pass) {
   if (!supabase) return { skipped: true };
   const { error } = await supabase.from('routine_passes').insert({
     id: pass.id,
     stall_id: pass.stallId,
+    menu_item_id: pass.menuItemId || null,
     plan_type: pass.planType,
     remaining_days: pass.remainingDays,
     total_days: pass.totalDays,
