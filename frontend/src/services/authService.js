@@ -142,14 +142,67 @@ export async function loginAccount({ identifier, password, rememberMe = true }) 
     });
     if (error) throw error;
 
+    // Always read trusted role & approval status from `public.users`, never client metadata
+    let profile = null;
+    try {
+      profile = await fetchTrustedAccessProfile(data.user.id);
+    } catch {
+      profile = null;
+    }
+
     const meta = data.user.user_metadata || {};
+    const trustedRole = profile?.role || 'BUYER';
+    const isSuspended = Boolean(profile?.is_suspended);
+
+    let partnerStatus = null;
+    if (trustedRole === 'ADMIN') {
+      if (isSuspended) {
+        await supabase.auth.signOut().catch(() => {});
+        throw new Error('This administrator account has been suspended.');
+      }
+      partnerStatus = 'APPROVED';
+    } else if (trustedRole === 'VENDOR') {
+      if (isSuspended) {
+        partnerStatus = 'SUSPENDED';
+      } else {
+        partnerStatus = profile?.partner_status || null;
+        if (!partnerStatus) {
+          const { data: stallRow } = await supabase
+            .from('stalls')
+            .select('approval_status')
+            .eq('vendor_id', profile.id)
+            .order('created_at', { ascending: false })
+            .limit(1)
+            .maybeSingle();
+
+          if (stallRow?.approval_status === 'ACTIVE') partnerStatus = 'APPROVED';
+          else if (stallRow?.approval_status === 'SUSPENDED') partnerStatus = 'SUSPENDED';
+          else {
+            const { data: appRow } = await supabase
+              .from('partner_applications')
+              .select('status')
+              .eq('user_id', profile.id)
+              .order('created_at', { ascending: false })
+              .limit(1)
+              .maybeSingle();
+            if (appRow?.status === 'APPROVED') partnerStatus = 'APPROVED';
+            else if (appRow?.status === 'REJECTED') partnerStatus = 'REJECTED';
+            else partnerStatus = 'PENDING';
+          }
+        }
+      }
+    }
+
     return {
-      id: data.user.id,
-      name: meta.full_name || data.user.email.split('@')[0],
-      email: data.user.email,
-      phone: meta.phone || '',
+      id: profile?.id || data.user.id,
+      authUid: data.user.id,
+      name: profile?.full_name || meta.full_name || data.user.email.split('@')[0],
+      email: profile?.email || data.user.email,
+      phone: profile?.phone || meta.phone || '',
       area: meta.area || '',
-      role: meta.role || 'BUYER',
+      role: trustedRole,
+      partnerStatus,
+      isSuspended,
       routineMode: meta.routine_mode || 'OFFICE_5DAY',
       mode: 'SUPABASE',
     };
@@ -178,19 +231,306 @@ export async function loginAccount({ identifier, password, rememberMe = true }) 
 /**
  * Trigger password reset email via Supabase when configured.
  */
-export async function requestPasswordReset(identifier) {
+export async function requestPasswordReset(identifier, redirectPath = '/login') {
   const cleanId = identifier.trim();
   if (!cleanId) {
     throw new Error('Enter your registered email address first.');
   }
   if (isSupabaseConfigured && supabase && cleanId.includes('@')) {
     const { error } = await supabase.auth.resetPasswordForEmail(cleanId.toLowerCase(), {
-      redirectTo: `${window.location.origin}/login`,
+      redirectTo: `${window.location.origin}${redirectPath}`,
     });
     if (error) throw error;
     return 'Password reset link sent to your email inbox.';
   }
-  return 'In local demo mode, please register a new account or contact support to reset your password.';
+  return 'Supabase authentication is not configured yet. Connect VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to enable email password resets.';
+}
+
+/**
+ * Fetch the authenticated user's trusted profile from `public.users` via RPC or direct RLS query.
+ * Never relies on client `user_metadata.role` or localStorage.
+ */
+export async function fetchTrustedAccessProfile(authUserId) {
+  if (!isSupabaseConfigured || !supabase || !authUserId) return null;
+
+  // Prefer the SECURITY DEFINER RPC added in admin_partner_dashboards.sql
+  const { data: rpcData, error: rpcError } = await supabase.rpc('get_my_access_profile');
+  if (!rpcError && Array.isArray(rpcData) && rpcData[0]) {
+    return rpcData[0];
+  }
+
+  // Fallback to direct RLS-protected `users` table lookup (when migration hasn't run yet)
+  const { data: row, error } = await supabase
+    .from('users')
+    .select('id, email, full_name, phone, role, partner_status, is_suspended')
+    .eq('auth_uid', authUserId)
+    .maybeSingle();
+
+  if (error) {
+    // Graceful retry without newer columns if migration not yet applied
+    const { data: baseRow, error: baseErr } = await supabase
+      .from('users')
+      .select('id, email, full_name, phone, role')
+      .eq('auth_uid', authUserId)
+      .maybeSingle();
+    if (baseErr) throw baseErr;
+    return baseRow
+      ? { ...baseRow, partner_status: null, is_suspended: false }
+      : null;
+  }
+
+  return row;
+}
+
+/**
+ * Verify the active Supabase session against the trusted `public.users` record.
+ */
+export async function verifyTrustedSession() {
+  if (!isSupabaseConfigured || !supabase) {
+    return { status: 'UNCONFIGURED', user: null, profile: null };
+  }
+
+  const {
+    data: { session },
+    error,
+  } = await supabase.auth.getSession();
+
+  if (error || !session?.user) {
+    return { status: 'UNAUTHENTICATED', user: null, profile: null };
+  }
+
+  try {
+    const profile = await fetchTrustedAccessProfile(session.user.id);
+    if (!profile) {
+      return { status: 'NO_PROFILE', user: session.user, profile: null };
+    }
+    return {
+      status: 'AUTHENTICATED',
+      user: session.user,
+      profile,
+    };
+  } catch {
+    return { status: 'ERROR', user: session.user, profile: null };
+  }
+}
+
+/**
+ * Direct Admin login via Supabase Auth + trusted `public.users.role = 'ADMIN'` verification.
+ * Public Admin registration is disabled; accounts must be created privately.
+ */
+export async function loginAdmin({ email, password }) {
+  if (!isSupabaseConfigured || !supabase) {
+    throw new Error(
+      'Supabase is not configured. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to frontend/.env to enable secure Admin login.'
+    );
+  }
+
+  const cleanEmail = email.trim().toLowerCase();
+  if (!cleanEmail || !cleanEmail.includes('@')) {
+    throw new Error('Please enter a valid administrator email address.');
+  }
+  if (!password) {
+    throw new Error('Please enter your password.');
+  }
+
+  const { data, error } = await supabase.auth.signInWithPassword({
+    email: cleanEmail,
+    password,
+  });
+  if (error) throw error;
+
+  const profile = await fetchTrustedAccessProfile(data.user.id);
+  if (!profile || profile.role !== 'ADMIN' || profile.is_suspended) {
+    await supabase.auth.signOut().catch(() => {});
+    throw new Error(
+      'Access denied. This account is not authorized as an active ProtiDesk Administrator.'
+    );
+  }
+
+  return {
+    id: profile.id,
+    authUid: data.user.id,
+    email: profile.email || data.user.email,
+    name: profile.full_name || 'Platform Admin',
+    phone: profile.phone || '',
+    role: 'ADMIN',
+    partnerStatus: profile.partner_status || 'APPROVED',
+    isSuspended: Boolean(profile.is_suspended),
+    mode: 'SUPABASE',
+  };
+}
+
+/**
+ * Direct Partner login via Supabase Auth + trusted `public.users.role = 'VENDOR'`
+ * and approval status verification (`PENDING`, `APPROVED`, `REJECTED`, `SUSPENDED`).
+ */
+export async function loginPartner({ email, password }) {
+  if (!isSupabaseConfigured || !supabase) {
+    throw new Error(
+      'Supabase is not configured. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to frontend/.env to enable secure Partner login.'
+    );
+  }
+
+  const cleanEmail = email.trim().toLowerCase();
+  if (!cleanEmail || !cleanEmail.includes('@')) {
+    throw new Error('Please enter a valid partner email address.');
+  }
+  if (!password) {
+    throw new Error('Please enter your password.');
+  }
+
+  const { data, error } = await supabase.auth.signInWithPassword({
+    email: cleanEmail,
+    password,
+  });
+  if (error) throw error;
+
+  const profile = await fetchTrustedAccessProfile(data.user.id);
+  if (!profile || (profile.role !== 'VENDOR' && profile.role !== 'ADMIN')) {
+    await supabase.auth.signOut().catch(() => {});
+    throw new Error(
+      'This account is not registered as a ProtiDesk Food Partner. Please use the Buyer login or contact Admin for partner onboarding.'
+    );
+  }
+
+  // Derive approval status from `users.partner_status`, falling back to stalls/partner_applications
+  let partnerStatus = profile.partner_status || null;
+  if (profile.is_suspended) {
+    partnerStatus = 'SUSPENDED';
+  } else if (profile.role === 'ADMIN') {
+    partnerStatus = 'APPROVED';
+  } else if (!partnerStatus) {
+    const { data: stallRow } = await supabase
+      .from('stalls')
+      .select('approval_status')
+      .eq('vendor_id', profile.id)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (stallRow?.approval_status === 'ACTIVE') partnerStatus = 'APPROVED';
+    else if (stallRow?.approval_status === 'SUSPENDED') partnerStatus = 'SUSPENDED';
+    else {
+      const { data: appRow } = await supabase
+        .from('partner_applications')
+        .select('status')
+        .eq('user_id', profile.id)
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (appRow?.status === 'APPROVED') partnerStatus = 'APPROVED';
+      else if (appRow?.status === 'REJECTED') partnerStatus = 'REJECTED';
+      else partnerStatus = 'PENDING';
+    }
+  }
+
+  return {
+    id: profile.id,
+    authUid: data.user.id,
+    email: profile.email || data.user.email,
+    name: profile.full_name || 'Partner',
+    phone: profile.phone || '',
+    role: profile.role,
+    partnerStatus,
+    isSuspended: Boolean(profile.is_suspended),
+    mode: 'SUPABASE',
+  };
+}
+
+export async function signOutAccount() {
+  if (isSupabaseConfigured && supabase) {
+    await supabase.auth.signOut().catch(() => {});
+  }
+}
+
+/**
+ * Submit a new Food Partner application.
+ * Always creates a PENDING application — never grants ADMIN or APPROVED Partner access
+ * from the browser. Admin must approve the application in /admin/applications.
+ */
+export async function registerPartnerApplication({
+  fullName,
+  businessName,
+  phone,
+  email,
+  password,
+  area,
+  fssaiNumber = '',
+}) {
+  const cleanName = fullName.trim();
+  const cleanBusiness = businessName.trim();
+  const cleanPhone = phone.trim();
+  const cleanEmail = email.trim().toLowerCase();
+  const cleanArea = area.trim();
+  const cleanFssai = fssaiNumber.trim();
+
+  if (!cleanEmail || !cleanEmail.includes('@')) {
+    throw new Error('A valid email address is required for Food Partner accounts.');
+  }
+
+  if (isSupabaseConfigured && supabase) {
+    const { data, error } = await supabase.auth.signUp({
+      email: cleanEmail,
+      password,
+      options: {
+        data: {
+          full_name: cleanName,
+          phone: cleanPhone,
+          area: cleanArea,
+          business_name: cleanBusiness,
+        },
+      },
+    });
+    if (error) throw error;
+
+    const needsEmailConfirm = Boolean(data.user && !data.session);
+
+    // When a session is active immediately, create the base BUYER/PENDING profile
+    // (RLS prevents self-assigning ADMIN or APPROVED VENDOR) and the PENDING application.
+    if (data.session && data.user) {
+      let profile = await fetchTrustedAccessProfile(data.user.id).catch(() => null);
+      if (!profile) {
+        const { data: insertedProfile, error: profileErr } = await supabase
+          .from('users')
+          .insert({
+            auth_uid: data.user.id,
+            email: cleanEmail,
+            full_name: cleanName,
+            phone: cleanPhone,
+            role: 'BUYER',
+            partner_status: 'PENDING',
+          })
+          .select('id')
+          .single();
+        if (profileErr) throw profileErr;
+        profile = insertedProfile;
+      }
+
+      const { error: appErr } = await supabase.from('partner_applications').insert({
+        user_id: profile.id,
+        owner_name: cleanName,
+        business_name: cleanBusiness,
+        phone: cleanPhone,
+        email: cleanEmail,
+        location_text: cleanArea,
+        fssai_number: cleanFssai || null,
+        fssai_status: 'DOC_PENDING',
+        status: 'PENDING',
+      });
+      if (appErr) throw appErr;
+    }
+
+    return {
+      status: 'PENDING',
+      needsEmailConfirm,
+      businessName: cleanBusiness,
+      email: cleanEmail,
+    };
+  }
+
+  throw new Error(
+    'Supabase is not configured. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to frontend/.env to submit Partner applications.'
+  );
 }
 
 export function getRememberedIdentifier() {

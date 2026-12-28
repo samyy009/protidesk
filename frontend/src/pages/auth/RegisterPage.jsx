@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
   BadgeCheck,
+  CheckCircle2,
   Eye,
   EyeOff,
   Mail,
@@ -12,13 +13,16 @@ import {
   Store,
 } from 'lucide-react';
 import StitchBrandMark from '../../components/StitchBrandMark';
-import { registerBuyerAccount } from '../../services/authService';
-import { isSupabaseConfigured } from '../../services/supabaseClient';
+import {
+  registerBuyerAccount,
+  registerPartnerApplication,
+} from '../../services/authService';
 
 export default function RegisterPage({ onAuthSuccess, onSaveArea }) {
   const navigate = useNavigate();
   const [accountType, setAccountType] = useState('BUYER');
   const [fullName, setFullName] = useState('');
+  const [businessName, setBusinessName] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -29,11 +33,14 @@ export default function RegisterPage({ onAuthSuccess, onSaveArea }) {
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [infoMsg, setInfoMsg] = useState('');
-  const [partnerNotice, setPartnerNotice] = useState(false);
+  const [submittedPartner, setSubmittedPartner] = useState(null);
+
+  const isPartner = accountType === 'PARTNER';
 
   const handleSelectPartner = () => {
-    setPartnerNotice(true);
-    setAccountType('BUYER');
+    setErrorMsg('');
+    setInfoMsg('');
+    setAccountType('PARTNER');
   };
 
   const handleSubmit = async (e) => {
@@ -45,9 +52,17 @@ export default function RegisterPage({ onAuthSuccess, onSaveArea }) {
       setErrorMsg('Please enter your full name.');
       return;
     }
+    if (isPartner && !businessName.trim()) {
+      setErrorMsg('Please enter your stall or business name.');
+      return;
+    }
     const digitsOnly = phone.replace(/\D/g, '');
     if (digitsOnly.length < 10) {
       setErrorMsg('Please enter a valid 10-digit mobile number.');
+      return;
+    }
+    if (isPartner && (!email.trim() || !email.includes('@'))) {
+      setErrorMsg('Please enter a valid email address for Partner Hub login.');
       return;
     }
     if (password.length < 8) {
@@ -65,6 +80,19 @@ export default function RegisterPage({ onAuthSuccess, onSaveArea }) {
 
     setLoading(true);
     try {
+      if (isPartner) {
+        const result = await registerPartnerApplication({
+          fullName,
+          businessName,
+          phone,
+          email,
+          password,
+          area,
+        });
+        setSubmittedPartner(result);
+        return;
+      }
+
       const { user, needsEmailConfirm } = await registerBuyerAccount({
         fullName,
         phone,
@@ -99,21 +127,13 @@ export default function RegisterPage({ onAuthSuccess, onSaveArea }) {
       <header className="border-b border-light-outline-variant/50 bg-light-surface-container-lowest">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-page-margin py-gutter-md md:px-gutter-lg">
           <StitchBrandMark to="/" subtitle="Fresh local street food" />
-          <div className="flex items-center gap-3">
-            <span className="hidden font-body text-body-md text-light-on-surface-variant sm:inline">
-              Already have an account?
-            </span>
-            <Link to="/login" className="btn-stitch-tertiary shrink-0 whitespace-nowrap px-3.5 py-2 text-label-md sm:px-gutter-md sm:text-label-lg">
-              Log In
-            </Link>
-          </div>
         </div>
       </header>
 
       {/* Main Content */}
-      <main className="mx-auto grid w-full max-w-6xl flex-1 grid-cols-1 items-start gap-gutter-xl px-page-margin py-gutter-lg md:px-gutter-lg md:py-gutter-xl lg:grid-cols-12">
+      <main className="mx-auto grid w-full max-w-6xl flex-1 grid-cols-1 items-stretch gap-gutter-xl px-page-margin py-gutter-lg md:px-gutter-lg md:py-gutter-xl lg:grid-cols-12">
         {/* Left Brand & Photo Column */}
-        <section className="space-y-gutter-lg lg:col-span-5 lg:sticky lg:top-8">
+        <section className="flex flex-col gap-gutter-lg lg:col-span-5">
           <div className="space-y-3">
             <h1 className="font-headline text-headline-lg-mobile text-light-on-surface md:text-headline-lg">
               Join your neighbourhood healthy food network.
@@ -124,15 +144,15 @@ export default function RegisterPage({ onAuthSuccess, onSaveArea }) {
             </p>
           </div>
 
-          <div className="hidden overflow-hidden rounded-xl border border-light-outline-variant/60 bg-light-surface-container-lowest shadow-sm lg:block">
-            <div className="h-64 w-full overflow-hidden bg-fresh-tint">
+          <div className="hidden flex-1 flex-col overflow-hidden rounded-xl border border-light-outline-variant/60 bg-light-surface-container-lowest shadow-sm lg:flex">
+            <div className="min-h-[380px] flex-1 overflow-hidden bg-fresh-tint">
               <img
                 src="/images/hero_healthy_bowls.jpg"
                 alt="Fresh sprouts chaat, grilled paneer salad, and seasonal fruit bowls"
                 className="h-full w-full object-cover"
               />
             </div>
-            <div className="flex items-center justify-between gap-3 p-gutter-md">
+            <div className="flex shrink-0 items-center justify-between gap-3 p-gutter-md">
               <span className="inline-flex items-center gap-1.5 font-label text-label-md text-light-on-surface">
                 <BadgeCheck className="h-4 w-4 text-light-primary" />
                 Hygiene-checked local stalls
@@ -146,6 +166,32 @@ export default function RegisterPage({ onAuthSuccess, onSaveArea }) {
 
         {/* Right Registration Card */}
         <section className="rounded-xl border border-light-outline-variant/60 bg-light-surface-container-lowest p-gutter-md shadow-sm sm:p-gutter-lg md:p-gutter-xl lg:col-span-7">
+          {submittedPartner ? (
+            <div className="flex flex-col items-center justify-center py-8 text-center">
+              <span className="flex h-14 w-14 items-center justify-center rounded-full bg-fresh-tint text-light-primary">
+                <CheckCircle2 className="h-7 w-7" />
+              </span>
+              <h2 className="mt-4 font-headline text-headline-md text-light-on-surface">
+                Partner Application Submitted
+              </h2>
+              <p className="mt-2 max-w-md font-body text-body-md text-light-on-surface-variant">
+                Thank you for applying with <strong>{submittedPartner.businessName}</strong>.
+                {submittedPartner.needsEmailConfirm
+                  ? ` Please confirm your email (${submittedPartner.email}) first.`
+                  : ' Your application is now pending review by the ProtiDesk Admin team.'}
+                {' '}You will be able to access Partner Hub once approved.
+              </p>
+              <div className="mt-6 flex flex-wrap justify-center gap-3">
+                <Link to="/login" className="btn-stitch-primary">
+                  Go to Login
+                </Link>
+                <Link to="/" className="btn-stitch-tertiary">
+                  Back to Home
+                </Link>
+              </div>
+            </div>
+          ) : (
+            <>
           <div>
             <h2 className="font-headline text-headline-md text-light-on-surface">
               Create your account
@@ -159,65 +205,88 @@ export default function RegisterPage({ onAuthSuccess, onSaveArea }) {
           <div
             role="radiogroup"
             aria-label="Account type"
-            className="mt-gutter-lg grid grid-cols-1 gap-gutter-md sm:grid-cols-2"
+            className="mt-gutter-md grid grid-cols-1 gap-gutter-sm sm:grid-cols-2"
           >
             <button
               type="button"
               id="btn-select-buyer"
               role="radio"
-              aria-checked={accountType === 'BUYER'}
+              aria-checked={!isPartner}
               onClick={() => {
+                setErrorMsg('');
+                setInfoMsg('');
                 setAccountType('BUYER');
-                setPartnerNotice(false);
               }}
-              className="flex flex-col items-start rounded-lg border-2 border-light-primary bg-fresh-tint/40 p-gutter-md text-left transition-colors duration-state-change"
+              className={`flex items-center gap-3 rounded-lg p-3 text-left transition-colors duration-state-change ${
+                !isPartner
+                  ? 'border-2 border-light-primary bg-fresh-tint/40'
+                  : 'border border-light-outline-variant bg-light-surface-container-lowest hover:border-light-primary/60'
+              }`}
             >
-              <div className="flex w-full items-center justify-between gap-2">
-                <span className="flex h-10 w-10 items-center justify-center rounded-full bg-light-primary text-light-on-primary">
-                  <ShoppingBag className="h-5 w-5" />
-                </span>
-                <span className="rounded-full bg-light-primary px-2.5 py-0.5 font-label text-label-sm text-light-on-primary">
-                  Active
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-light-primary text-light-on-primary">
+                <ShoppingBag className="h-4 w-4" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-1.5">
+                  <span className="font-headline text-title-md text-light-on-surface">
+                    Buyer
+                  </span>
+                  {!isPartner && (
+                    <span className="rounded-full bg-light-primary px-2 py-0.5 font-label text-[11px] leading-none text-light-on-primary">
+                      Selected
+                    </span>
+                  )}
+                </div>
+                <span className="mt-0.5 block truncate font-body text-body-sm text-light-on-surface-variant">
+                  Order from nearby stalls
                 </span>
               </div>
-              <span className="mt-3 font-headline text-title-lg text-light-on-surface">
-                Buyer
-              </span>
-              <span className="mt-0.5 font-body text-body-sm text-light-on-surface-variant">
-                Order fresh, affordable meals from nearby stalls.
-              </span>
             </button>
 
             <button
               type="button"
               id="btn-select-partner"
               role="radio"
-              aria-checked={false}
+              aria-checked={isPartner}
               onClick={handleSelectPartner}
-              className="flex flex-col items-start rounded-lg border border-light-outline-variant bg-light-surface-container-lowest p-gutter-md text-left transition-colors duration-state-change hover:border-light-secondary"
+              className={`flex items-center gap-3 rounded-lg p-3 text-left transition-colors duration-state-change ${
+                isPartner
+                  ? 'border-2 border-light-secondary bg-warm-tint/50'
+                  : 'border border-light-outline-variant bg-light-surface-container-lowest hover:border-light-secondary'
+              }`}
             >
-              <div className="flex w-full items-center justify-between gap-2">
-                <span className="flex h-10 w-10 items-center justify-center rounded-full bg-warm-tint text-light-secondary">
-                  <Store className="h-5 w-5" />
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-warm-tint text-light-secondary">
+                <Store className="h-4 w-4" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-1.5">
+                  <span className="font-headline text-title-md text-light-on-surface">
+                    Food Partner
+                  </span>
+                  {isPartner && (
+                    <span className="rounded-full bg-light-secondary px-2 py-0.5 font-label text-[11px] leading-none text-light-on-secondary">
+                      Selected
+                    </span>
+                  )}
+                </div>
+                <span className="mt-0.5 block truncate font-body text-body-sm text-light-on-surface-variant">
+                  List your food stall
                 </span>
-                <span className="badge-stitch-warning">Next Phase</span>
               </div>
-              <span className="mt-3 font-headline text-title-lg text-light-on-surface">
-                Food Partner
-              </span>
-              <span className="mt-0.5 font-body text-body-sm text-light-on-surface-variant">
-                List your healthy street-food stall on ProtiDesk.
-              </span>
             </button>
           </div>
 
-          {partnerNotice && (
-            <div className="mt-gutter-md rounded-md border border-light-secondary/30 bg-warm-tint px-3.5 py-2.5 font-body text-body-sm text-light-secondary">
-              Food Partner onboarding is scheduled for the next phase. You can register as a Buyer right now to explore and order from local stalls.
+          {isPartner && (
+            <div className="mt-gutter-sm rounded-md border border-light-secondary/30 bg-warm-tint px-3.5 py-2.5 font-body text-body-sm text-light-secondary">
+              Your Partner application will be reviewed by ProtiDesk Admin before stall operations are enabled. Already approved?{' '}
+              <Link to="/login" className="font-label font-semibold underline hover:opacity-80">
+                Log in here
+              </Link>
+              .
             </div>
           )}
 
-          {/* Buyer Registration Form */}
+          {/* Registration Form */}
           <form
             id="buyer-register-form"
             onSubmit={handleSubmit}
@@ -225,12 +294,12 @@ export default function RegisterPage({ onAuthSuccess, onSaveArea }) {
             noValidate
           >
             {/* Full name */}
-            <div className="sm:col-span-2">
+            <div className={isPartner ? '' : 'sm:col-span-2'}>
               <label
                 htmlFor="reg-fullname"
                 className="mb-1.5 block font-label text-label-md text-light-on-surface"
               >
-                Full name
+                {isPartner ? 'Owner full name' : 'Full name'}
               </label>
               <input
                 id="reg-fullname"
@@ -239,10 +308,34 @@ export default function RegisterPage({ onAuthSuccess, onSaveArea }) {
                 required
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
-                placeholder="e.g., Aarav Sharma"
+                placeholder={isPartner ? 'e.g., Raju Patel' : 'e.g., Aarav Sharma'}
                 className="input-stitch"
               />
             </div>
+
+            {/* Stall / Business name (Partner only) */}
+            {isPartner && (
+              <div>
+                <label
+                  htmlFor="reg-business"
+                  className="mb-1.5 block font-label text-label-md text-light-on-surface"
+                >
+                  Stall / business name
+                </label>
+                <div className="relative">
+                  <Store className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-light-outline" />
+                  <input
+                    id="reg-business"
+                    type="text"
+                    required
+                    value={businessName}
+                    onChange={(e) => setBusinessName(e.target.value)}
+                    placeholder="e.g., Raju's Fresh Sprouts"
+                    className="input-stitch pl-10"
+                  />
+                </div>
+              </div>
+            )}
 
             {/* Mobile number */}
             <div>
@@ -267,16 +360,18 @@ export default function RegisterPage({ onAuthSuccess, onSaveArea }) {
               </div>
             </div>
 
-            {/* Email address (optional) */}
+            {/* Email address */}
             <div>
               <label
                 htmlFor="reg-email"
                 className="mb-1.5 block font-label text-label-md text-light-on-surface"
               >
                 Email address{' '}
-                <span className="font-normal text-light-on-surface-variant">
-                  (optional)
-                </span>
+                {!isPartner && (
+                  <span className="font-normal text-light-on-surface-variant">
+                    (optional)
+                  </span>
+                )}
               </label>
               <div className="relative">
                 <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-light-outline" />
@@ -284,9 +379,10 @@ export default function RegisterPage({ onAuthSuccess, onSaveArea }) {
                   id="reg-email"
                   type="email"
                   autoComplete="email"
+                  required={isPartner}
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="aarav@example.com"
+                  placeholder={isPartner ? 'partner@stall.com' : 'aarav@example.com'}
                   className="input-stitch pl-10"
                 />
               </div>
@@ -368,7 +464,7 @@ export default function RegisterPage({ onAuthSuccess, onSaveArea }) {
                 htmlFor="reg-area"
                 className="mb-1.5 block font-label text-label-md text-light-on-surface"
               >
-                Location / area
+                {isPartner ? 'Stall location / area' : 'Location / area'}
               </label>
               <div className="relative">
                 <MapPin className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-light-primary" />
@@ -382,9 +478,6 @@ export default function RegisterPage({ onAuthSuccess, onSaveArea }) {
                   className="input-stitch pl-10"
                 />
               </div>
-              <p className="mt-1.5 font-body text-body-sm text-light-on-surface-variant">
-                Used to show healthy food stalls within walking distance
-              </p>
             </div>
 
             {errorMsg && (
@@ -427,16 +520,18 @@ export default function RegisterPage({ onAuthSuccess, onSaveArea }) {
                 disabled={loading}
                 className="btn-stitch-primary w-full py-3.5 text-label-lg"
               >
-                <span>{loading ? 'Creating account...' : 'Register as Buyer'}</span>
+                <span>
+                  {loading
+                    ? isPartner
+                      ? 'Submitting application...'
+                      : 'Creating account...'
+                    : isPartner
+                    ? 'Submit Partner Application'
+                    : 'Register as Buyer'}
+                </span>
                 <ArrowRight className="h-4 w-4" />
               </button>
             </div>
-
-            {!isSupabaseConfigured && (
-              <p className="text-center font-body text-body-sm text-light-outline sm:col-span-2">
-                Running in local mode — your account is saved securely in this browser.
-              </p>
-            )}
 
             {/* Bottom login link */}
             <div className="border-t border-light-surface-container pt-gutter-md text-center font-body text-body-md text-light-on-surface-variant sm:col-span-2">
@@ -449,6 +544,8 @@ export default function RegisterPage({ onAuthSuccess, onSaveArea }) {
               </Link>
             </div>
           </form>
+            </>
+          )}
         </section>
       </main>
     </div>

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { X, ShieldCheck, MapPin, Navigation, Mail, Sparkles } from 'lucide-react';
 import { isSupabaseConfigured, supabase } from '../services/supabaseClient';
 import StallMap from './StallMap';
@@ -64,7 +65,7 @@ export default function AuthModal({
           id: data.user.id,
           name: data.user.email.split('@')[0],
           email: data.user.email,
-          role: data.user.user_metadata?.role || 'BUYER',
+          role: 'BUYER',
           routineMode: selectedRoutine,
           mode: 'SUPABASE',
         });
@@ -77,17 +78,12 @@ export default function AuthModal({
     }
   };
 
-  const handleDemoLogin = (role) => {
+  const handleDemoLogin = () => {
     onSavePins(draftOffice, draftGym);
     onAuthSuccess({
-      id: `demo-${role.toLowerCase()}`,
-      name:
-        role === 'ADMIN'
-          ? 'Zone Admin'
-          : role === 'VENDOR'
-          ? 'Raju (Vendor)'
-          : 'Commuter Guest',
-      role,
+      id: 'demo-buyer',
+      name: 'Commuter Guest',
+      role: 'BUYER',
       routineMode: selectedRoutine,
       mode: 'LOCAL_DEMO',
     });
@@ -144,31 +140,25 @@ export default function AuthModal({
         {/* 1-Tap Demo Role Buttons */}
         <div className="mt-4 rounded-2xl border border-pd-outline-variant bg-pd-surface-low p-3.5">
           <p className="flex items-center gap-1.5 text-xs font-bold text-pd-primary">
-            <Sparkles className="h-3.5 w-3.5" /> 1-Tap Quick Guest / Demo Access
+            <Sparkles className="h-3.5 w-3.5" /> Quick Access
           </p>
-          <div className="mt-2 grid grid-cols-3 gap-2">
+          <div className="mt-2 grid grid-cols-2 gap-2">
             <button
-              onClick={() => handleDemoLogin('BUYER')}
+              onClick={handleDemoLogin}
               className="rounded-full bg-pd-primary px-2 py-2 text-xs font-semibold text-pd-on-primary hover:bg-pd-primary-container"
             >
-              Buyer
+              Buyer Guest
             </button>
-            <button
-              onClick={() => handleDemoLogin('VENDOR')}
-              className="rounded-full bg-pd-secondary px-2 py-2 text-xs font-semibold text-pd-on-secondary hover:opacity-90"
+            <Link
+              to="/login"
+              onClick={onClose}
+              className="rounded-full bg-pd-secondary px-2 py-2 text-center text-xs font-semibold text-pd-on-secondary hover:opacity-90"
             >
-              Partner
-            </button>
-            <button
-              onClick={() => handleDemoLogin('ADMIN')}
-              className="rounded-full bg-pd-tertiary px-2 py-2 text-xs font-semibold text-pd-on-tertiary hover:opacity-90"
-            >
-              Admin
-            </button>
+              Account Login
+            </Link>
           </div>
           <p className="mt-2 text-[11px] text-pd-ink-muted">
-            Demo PINs: Partner <strong className="font-mono">1234</strong> · Admin{' '}
-            <strong className="font-mono">9999</strong>
+            Partner and Admin dashboards require verified Supabase credentials.
           </p>
         </div>
 

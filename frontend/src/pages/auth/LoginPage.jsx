@@ -3,6 +3,8 @@ import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
   BadgeCheck,
+  Ban,
+  Clock,
   Eye,
   EyeOff,
   Lock,
@@ -13,8 +15,8 @@ import {
   getRememberedIdentifier,
   loginAccount,
   requestPasswordReset,
+  signOutAccount,
 } from '../../services/authService';
-import { isSupabaseConfigured } from '../../services/supabaseClient';
 
 export default function LoginPage({ onAuthSuccess }) {
   const navigate = useNavigate();
@@ -25,11 +27,13 @@ export default function LoginPage({ onAuthSuccess }) {
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [infoMsg, setInfoMsg] = useState('');
+  const [partnerGate, setPartnerGate] = useState(null);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setErrorMsg('');
     setInfoMsg('');
+    setPartnerGate(null);
 
     if (!identifier.trim()) {
       setErrorMsg('Please enter your mobile number or email.');
@@ -47,13 +51,37 @@ export default function LoginPage({ onAuthSuccess }) {
         password,
         rememberMe,
       });
+
+      // Role-based routing using trusted Supabase profile
+      if (user.role === 'ADMIN' && user.mode === 'SUPABASE') {
+        onAuthSuccess?.(user);
+        navigate('/admin', { replace: true });
+        return;
+      }
+
+      if (user.role === 'VENDOR' && user.mode === 'SUPABASE') {
+        if (user.partnerStatus !== 'APPROVED') {
+          setPartnerGate(user.partnerStatus || 'PENDING');
+          return;
+        }
+        onAuthSuccess?.(user);
+        navigate('/partner', { replace: true });
+        return;
+      }
+
       onAuthSuccess?.(user);
-      navigate('/marketplace');
+      navigate('/marketplace', { replace: true });
     } catch (err) {
       setErrorMsg(err.message || 'Sign in failed. Please check your credentials.');
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleResetGate = async () => {
+    await signOutAccount();
+    setPartnerGate(null);
+    setPassword('');
   };
 
   const handleForgotPassword = async () => {
@@ -81,14 +109,49 @@ export default function LoginPage({ onAuthSuccess }) {
 
       {/* Main Content */}
       <main className="mx-auto grid w-full max-w-6xl flex-1 grid-cols-1 items-stretch gap-gutter-xl px-page-margin py-gutter-lg md:px-gutter-lg md:py-gutter-xl lg:grid-cols-12">
-        {/* Left Login Card */}
-        <section className="flex flex-col justify-center gap-gutter-lg rounded-xl border border-light-outline-variant/60 bg-light-surface-container-lowest p-gutter-md shadow-sm sm:p-gutter-lg md:p-gutter-xl lg:col-span-6">
+        {/* Left Login Card (right on desktop) */}
+        <section className="flex flex-col justify-center gap-gutter-lg rounded-xl border border-light-outline-variant/60 bg-light-surface-container-lowest p-gutter-md shadow-sm sm:p-gutter-lg md:p-gutter-xl lg:order-2 lg:col-span-6">
+          {partnerGate ? (
+            <div className="space-y-4 py-6 text-center">
+              <span
+                className={`mx-auto flex h-14 w-14 items-center justify-center rounded-full ${
+                  partnerGate === 'PENDING'
+                    ? 'bg-warm-tint text-light-secondary'
+                    : 'bg-light-error-container text-light-on-error-container'
+                }`}
+              >
+                {partnerGate === 'PENDING' ? <Clock className="h-7 w-7" /> : <Ban className="h-7 w-7" />}
+              </span>
+              <h1 className="font-headline text-headline-md text-light-on-surface">
+                {partnerGate === 'PENDING'
+                  ? 'Application Pending Approval'
+                  : partnerGate === 'SUSPENDED'
+                  ? 'Partner Account Suspended'
+                  : 'Application Not Approved'}
+              </h1>
+              <p className="mx-auto max-w-sm font-body text-body-md text-light-on-surface-variant">
+                {partnerGate === 'PENDING'
+                  ? 'Your Food Partner application is still under review by the ProtiDesk Admin team. You will be redirected to Partner Hub once approved.'
+                  : partnerGate === 'SUSPENDED'
+                  ? 'Your partner account has been temporarily suspended. Please contact ProtiDesk support.'
+                  : 'Your partner application could not be approved at this time.'}
+              </p>
+              <button
+                type="button"
+                onClick={handleResetGate}
+                className="btn-stitch-tertiary mx-auto"
+              >
+                Sign in with a different account
+              </button>
+            </div>
+          ) : (
+            <>
           <div>
             <h1 className="font-headline text-headline-lg-mobile text-light-on-surface md:text-headline-lg">
               Welcome back
             </h1>
             <p className="mt-1.5 font-body text-body-md text-light-on-surface-variant">
-              Log in to reorder your daily healthy meals and explore nearby stalls.
+              Sign in with your ProtiDesk account — Buyers, Food Partners, and Admins.
             </p>
           </div>
 
@@ -193,16 +256,6 @@ export default function LoginPage({ onAuthSuccess }) {
               <span>{loading ? 'Logging in...' : 'Log In to ProtiDesk'}</span>
               <ArrowRight className="h-4 w-4" />
             </button>
-
-            {!isSupabaseConfigured && (
-              <p className="text-center font-body text-body-sm text-light-outline">
-                Local mode active — or{' '}
-                <Link to="/marketplace" className="font-medium text-light-primary hover:underline">
-                  continue browsing as guest
-                </Link>
-                .
-              </p>
-            )}
           </form>
 
           {/* Footer link */}
@@ -215,10 +268,12 @@ export default function LoginPage({ onAuthSuccess }) {
               Create a new account
             </Link>
           </div>
+            </>
+          )}
         </section>
 
-        {/* Right Visual Card */}
-        <section className="flex flex-col overflow-hidden rounded-xl border border-light-outline-variant/60 bg-light-surface-container-lowest shadow-sm lg:col-span-6">
+        {/* Right Visual Card (left on desktop) */}
+        <section className="flex flex-col overflow-hidden rounded-xl border border-light-outline-variant/60 bg-light-surface-container-lowest shadow-sm lg:order-1 lg:col-span-6">
           <div className="min-h-[220px] flex-1 overflow-hidden bg-fresh-tint lg:min-h-[380px]">
             <img
               src="/images/hero_healthy_bowls.jpg"
