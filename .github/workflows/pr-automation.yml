@@ -1,0 +1,93 @@
+name: PR Rules & Reviewer Automation
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  validate-and-assign:
+    name: Enforce PDF Workflow & Auto-Assign Reviewer
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check PR Description Format & Auto-Assign Reviewer
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const pr = context.payload.pull_request;
+            const body = (pr.body || '').trim();
+            const author = pr.user.login;
+
+            // 1. Validate PR description against GitHub Collaborator Guide PDF rules
+            const forbidden = ['done', 'updated', 'changes', 'fix', 'update'];
+            const lower = body.toLowerCase();
+            if (!body || forbidden.includes(lower) || body.length < 25) {
+              core.setFailed(
+                'PR description is too short or generic ("Done / Updated / Changes"). Please fill out ### Changes Made and ### Testing.'
+              );
+              return;
+            }
+
+            const hasChanges = /###\s*changes\s*made/i.test(body);
+            const hasTesting = /###\s*testing/i.test(body);
+            if (!hasChanges || !hasTesting) {
+              core.setFailed(
+                'PR description must include both "### Changes Made" and "### Testing" sections per CONTRIBUTING.md.'
+              );
+              return;
+            }
+
+            // 2. Auto-assign reviewer (Owner: samyy009, Frontend Partner: NandeeshMN)
+            const reviewers = [];
+            if (author.toLowerCase() === 'nandeeshmn') {
+              reviewers.push('samyy009');
+            } else if (author.toLowerCase() === 'samyy009') {
+              reviewers.push('NandeeshMN');
+            }
+
+            if (reviewers.length > 0) {
+              try {
+                await github.rest.pulls.requestReviewers({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  pull_number: pr.number,
+                  reviewers,
+                });
+              } catch (err) {
+                core.info('Could not auto-request reviewer (collaborator may not have accepted invite yet): ' + err.message);
+              }
+            }
+
+            // 3. Auto-label PR by changed files
+            const files = await github.rest.pulls.listFiles({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: pr.number,
+            });
+            const names = files.data.map((f) => f.filename);
+            const labels = new Set();
+            if (names.some((n) => n.startsWith('src/pages/') || n.startsWith('src/components/') || n.endsWith('.css'))) {
+              labels.add('frontend');
+            }
+            if (names.some((n) => n.startsWith('supabase/') || n.startsWith('src/services/') || n.startsWith('scripts/'))) {
+              labels.add('backend');
+            }
+            if (names.some((n) => n.startsWith('.github/'))) {
+              labels.add('automation');
+            }
+            if (labels.size > 0) {
+              try {
+                await github.rest.issues.addLabels({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  issue_number: pr.number,
+                  labels: [...labels],
+                });
+              } catch (err) {
+                core.info('Skipping auto-labels: ' + err.message);
+              }
+            }

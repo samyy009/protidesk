@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { X, ShieldCheck, MapPin, Navigation, Mail, Sparkles } from 'lucide-react';
-import { isSupabaseConfigured, supabase } from '../services/supabaseClient';
+import { isSupabaseConfigured, supabase, upsertAppUserProfile } from '../services/supabaseClient';
 import StallMap from './StallMap';
 
 const ROUTINES = [
@@ -23,7 +23,7 @@ export default function AuthModal({
 }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [authMode, setAuthMode] = useState('magic');
+  const [authMode, setAuthMode] = useState('magic'); // magic | password | signup
   const [statusMsg, setStatusMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [selectedRoutine, setSelectedRoutine] = useState(user?.routineMode || 'OFFICE_5DAY');
@@ -58,6 +58,29 @@ export default function AuthModal({
         });
         if (error) throw error;
         setStatusMsg('Magic link sent! Check your email inbox to sign in.');
+      } else if (authMode === 'signup') {
+        const { data, error } = await supabase.auth.signUp({
+          email,
+          password,
+          options: { data: { role: 'BUYER' } },
+        });
+        if (error) throw error;
+        if (data.user) {
+          await upsertAppUserProfile(data.user, 'BUYER', selectedRoutine).catch(() => {});
+          onAuthSuccess({
+            id: data.user.id,
+            name: email.split('@')[0],
+            email,
+            role: 'BUYER',
+            routineMode: selectedRoutine,
+            mode: 'SUPABASE',
+          });
+        }
+        setStatusMsg(
+          data.session
+            ? 'Account created & signed in!'
+            : 'Confirmation email sent! Check your inbox to activate.'
+        );
       } else {
         const { data, error } = await supabase.auth.signInWithPassword({ email, password });
         if (error) throw error;
@@ -259,18 +282,28 @@ export default function AuthModal({
             onSubmit={handleSupabaseLogin}
             className="mt-4 space-y-2.5 border-t border-pd-outline-variant/60 pt-4"
           >
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="flex items-center gap-1 text-xs font-bold text-pd-ink">
-                <Mail className="h-3.5 w-3.5 text-pd-primary" /> Supabase Email Login
+                <Mail className="h-3.5 w-3.5 text-pd-primary" /> Supabase Email Auth
               </p>
-              <button
-                type="button"
-                onClick={() => setAuthMode(authMode === 'magic' ? 'password' : 'magic')}
-                className="text-[11px] font-semibold text-pd-primary hover:underline"
-              >
-                Use {authMode === 'magic' ? 'Password' : 'Magic Link'}
-              </button>
+              <div className="flex gap-1.5 text-[11px] font-semibold">
+                {['magic', 'password', 'signup'].map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setAuthMode(m)}
+                    className={`rounded-full px-2 py-0.5 ${
+                      authMode === m
+                        ? 'bg-pd-primary text-white'
+                        : 'text-pd-primary hover:underline'
+                    }`}
+                  >
+                    {m === 'magic' ? 'Magic Link' : m === 'password' ? 'Sign In' : 'Sign Up'}
+                  </button>
+                ))}
+              </div>
             </div>
+            {/* Partner and Admin roles are verified strictly on /login */}
             <input
               type="email"
               required
@@ -279,13 +312,14 @@ export default function AuthModal({
               placeholder="you@example.com"
               className="w-full rounded-full border border-pd-outline-variant bg-pd-surface-low px-4 py-2 text-sm text-pd-ink focus:border-pd-primary focus:outline-none"
             />
-            {authMode === 'password' && (
+            {(authMode === 'password' || authMode === 'signup') && (
               <input
                 type="password"
                 required
+                minLength={6}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="Password"
+                placeholder="Password (min 6 chars)"
                 className="w-full rounded-full border border-pd-outline-variant bg-pd-surface-low px-4 py-2 text-sm text-pd-ink focus:border-pd-primary focus:outline-none"
               />
             )}
@@ -299,6 +333,8 @@ export default function AuthModal({
                 ? 'Please wait...'
                 : authMode === 'magic'
                 ? 'Send Free Magic Link'
+                : authMode === 'signup'
+                ? 'Create Supabase Account'
                 : 'Sign In'}
             </button>
           </form>

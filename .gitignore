@@ -21,3 +21,5 @@ backend/.env.*.local
 # OS & logs
 .DS_Store
 *.log
+.agents/
+skills-lock.json

@@ -20,10 +20,308 @@ export const supabase = isSupabaseConfigured
     })
   : null;
 
+export function generateUuid() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === 'x' ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+
+const TAG_TO_UI = {
+  QUICK_BREAKFAST: 'Quick Breakfast',
+  PRE_WORKOUT: 'Pre-Workout',
+  POST_WORKOUT: 'Post-Workout',
+};
+
+const TAG_TO_DB = {
+  'Quick Breakfast': 'QUICK_BREAKFAST',
+  'Pre-Workout': 'PRE_WORKOUT',
+  'Post-Workout': 'POST_WORKOUT',
+};
+
+export function mapDbMenuItemToUi(row) {
+  return {
+    id: row.id,
+    name: row.name,
+    price: row.price_inr,
+    unitCost: row.unit_cost_inr ?? Math.round((row.price_inr || 0) * 0.55),
+    proteinGrams: row.protein_grams ?? 16,
+    dietType: row.diet_type || 'VEG',
+    prepMins: row.prep_mins ?? 3,
+    bestseller: Boolean(row.bestseller),
+    tag: TAG_TO_UI[row.fitness_tag] || 'Quick Breakfast',
+    season: row.season_tag || 'ALL_YEAR',
+    prepared: row.prepared_qty ?? 0,
+    walkInBuffer: row.walk_in_buffer ?? 0,
+    stock: row.daily_stock ?? 0,
+    sold: row.sold_qty ?? 0,
+  };
+}
+
+export function mapDbStallToUi(row, menuRows = []) {
+  return {
+    id: row.id,
+    name: row.name,
+    landmark: row.landmark || '',
+    category: row.category === 'POPUP_BOWLS' ? 'popup' : 'budget',
+    approvalStatus: row.approval_status || 'ACTIVE',
+    fssaiNumber: row.fssai_number || '',
+    verifiedClean: Boolean(row.verified_clean),
+    hygieneLastCheckedAt: row.hygiene_last_checked_at || null,
+    hygieneChecks: {
+      gloves: Boolean(row.hygiene_gloves),
+      coveredPrep: Boolean(row.hygiene_covered_prep),
+      cleanPackaging: Boolean(row.hygiene_clean_packaging),
+      fssaiVerified: Boolean(row.hygiene_fssai_verified),
+    },
+    isOpen: Boolean(row.is_open),
+    emergencyClosed: Boolean(row.emergency_closed),
+    rainMode: row.rain_mode || 'NORMAL',
+    clearOutActive: Boolean(row.clear_out_active),
+    lat: row.lat ?? 12.9352,
+    lng: row.lng ?? 77.6245,
+    scheduledOpenTime: row.scheduled_open_time || '07:00 AM',
+    closingTime: row.closing_time || '10:30 AM',
+    lastCheckinAt: row.last_checkin_at || null,
+    slotCapacity: row.slot_capacity ?? 15,
+    upiId: row.upi_id || '',
+    phone: row.phone || '',
+    clearOutSavedCount: row.clear_out_saved_count ?? 0,
+    items: menuRows.filter((m) => m.stall_id === row.id).map(mapDbMenuItemToUi),
+  };
+}
+
+export function mapDbOrderToUi(row) {
+  return {
+    id: row.id,
+    code: String(row.pickup_code || '0000').trim(),
+    stallId: row.stall_id,
+    itemId: row.menu_item_id,
+    itemName: row.item_name,
+    unitPrice: row.unit_price_inr ?? 0,
+    qty: row.quantity ?? 1,
+    slot: row.slot_time || '08:30 AM',
+    routineType: row.routine_type || '5-Day Office',
+    customizations: Array.isArray(row.customizations) ? row.customizations : [],
+    paymentStatus: row.payment_status || 'PAY_AT_PICKUP',
+    status: row.status || 'PREPPING',
+    twoMinsAway: Boolean(row.two_mins_away),
+    createdAt: row.created_at || new Date().toISOString(),
+  };
+}
+
+export function mapDbPassToUi(row, stalls = []) {
+  const stall = stalls.find((s) => s.id === row.stall_id);
+  return {
+    id: row.id,
+    planType: row.plan_type,
+    title: row.plan_type === 'GYM_6DAY' ? '6-Day Gym Pass' : '5-Day Office Pass',
+    stallId: row.stall_id,
+    stallName: stall?.name || 'Local Stall',
+    slot: row.pickup_slot || '08:30 AM',
+    totalDays: row.total_days ?? (row.plan_type === 'GYM_6DAY' ? 6 : 5),
+    remainingDays: row.remaining_days ?? 5,
+    rolloverDaysAdded: row.rollover_days_added ?? 0,
+    status: row.status || 'ACTIVE',
+    createdAt: row.created_at || new Date().toISOString(),
+  };
+}
+
 /**
- * Call PostGIS RPC `get_nearby_stalls` when Supabase is connected.
- * Returns null when offline/unconfigured so caller falls back to local data.
+ * Hydrate full live state from PostgreSQL (Supabase) on startup.
  */
+export async function fetchInitialProtiDeskData() {
+  if (!supabase) return null;
+
+  const [zonesRes, stallsRes, itemsRes, ordersRes, passesRes] = await Promise.all([
+    supabase.from('zones').select('*').eq('is_active', true).limit(1),
+    supabase.from('stalls').select('*').order('created_at', { ascending: true }),
+    supabase.from('menu_items').select('*').eq('is_active', true).order('created_at', { ascending: true }),
+    supabase.from('orders').select('*').order('created_at', { ascending: false }).limit(50),
+    supabase.from('routine_passes').select('*').order('created_at', { ascending: false }).limit(20),
+  ]);
+
+  if (stallsRes.error) throw stallsRes.error;
+  if (itemsRes.error) throw itemsRes.error;
+
+  const mappedStalls = (stallsRes.data || []).map((s) =>
+    mapDbStallToUi(s, itemsRes.data || [])
+  );
+  const zoneRow = zonesRes.data?.[0];
+  const mappedZone = zoneRow
+    ? {
+        id: zoneRow.id,
+        name: zoneRow.name,
+        centerLat: zoneRow.center_lat,
+        centerLng: zoneRow.center_lng,
+        radiusMeters: zoneRow.radius_meters ?? 500,
+      }
+    : null;
+
+  const mappedOrders = (ordersRes.data || []).map(mapDbOrderToUi);
+  const mappedPasses = (passesRes.data || []).map((p) =>
+    mapDbPassToUi(p, mappedStalls)
+  );
+
+  return {
+    zone: mappedZone,
+    stalls: mappedStalls,
+    orders: mappedOrders,
+    passes: mappedPasses,
+  };
+}
+
+/**
+ * Ensure authenticated Supabase user has a matching row in public.users for RLS.
+ */
+export async function upsertAppUserProfile(authUser, role = 'BUYER', routineMode = 'OFFICE_5DAY') {
+  if (!supabase || !authUser?.id) return null;
+  const { data, error } = await supabase
+    .from('users')
+    .upsert(
+      {
+        auth_uid: authUser.id,
+        email: authUser.email,
+        full_name: authUser.email ? authUser.email.split('@')[0] : 'ProtiDesk User',
+        role,
+        routine_mode: routineMode,
+      },
+      { onConflict: 'auth_uid' }
+    )
+    .select()
+    .single();
+  if (error) throw error;
+  return data;
+}
+
+export async function insertOrderToSupabase(order) {
+  if (!supabase) return { skipped: true };
+  const { error } = await supabase.from('orders').insert({
+    id: order.id,
+    stall_id: order.stallId,
+    menu_item_id: order.itemId,
+    item_name: order.itemName,
+    unit_price_inr: order.unitPrice,
+    pickup_code: order.code,
+    quantity: order.qty || 1,
+    slot_time: order.slot,
+    routine_type: order.routineType,
+    customizations: order.customizations || [],
+    payment_status: order.paymentStatus || 'PAY_AT_PICKUP',
+    two_mins_away: Boolean(order.twoMinsAway),
+    status: order.status || 'PREPPING',
+  });
+  if (error) throw error;
+  return { skipped: false };
+}
+
+export async function updateOrderInSupabase(orderId, patch) {
+  if (!supabase) return { skipped: true };
+  const { error } = await supabase.from('orders').update(patch).eq('id', orderId);
+  if (error) throw error;
+  return { skipped: false };
+}
+
+export async function insertRoutinePassToSupabase(pass) {
+  if (!supabase) return { skipped: true };
+  const { error } = await supabase.from('routine_passes').insert({
+    id: pass.id,
+    stall_id: pass.stallId,
+    plan_type: pass.planType,
+    remaining_days: pass.remainingDays,
+    total_days: pass.totalDays,
+    rollover_days_added: pass.rolloverDaysAdded || 0,
+    pickup_slot: pass.slot,
+    status: pass.status || 'ACTIVE',
+  });
+  if (error) throw error;
+  return { skipped: false };
+}
+
+export async function insertStallWithItemsToSupabase(stall) {
+  if (!supabase) return { skipped: true };
+  const { error: stallErr } = await supabase.from('stalls').insert({
+    id: stall.id,
+    name: stall.name,
+    category: stall.category === 'popup' ? 'POPUP_BOWLS' : 'BUDGET_PROTEIN',
+    approval_status: stall.approvalStatus || 'PENDING',
+    landmark: stall.landmark,
+    upi_id: stall.upiId,
+    phone: stall.phone || null,
+    fssai_number: stall.fssaiNumber || null,
+    verified_clean: Boolean(stall.verifiedClean),
+    closing_time: stall.closingTime || '10:30 AM',
+    slot_capacity: stall.slotCapacity || 15,
+    is_open: Boolean(stall.isOpen),
+    location: `SRID=4326;POINT(${stall.lng} ${stall.lat})`,
+  });
+  if (stallErr) throw stallErr;
+
+  if (stall.items?.length) {
+    const itemsPayload = stall.items.map((item) => ({
+      id: item.id,
+      stall_id: stall.id,
+      name: item.name,
+      price_inr: item.price,
+      unit_cost_inr: item.unitCost ?? 0,
+      protein_grams: item.proteinGrams ?? 0,
+      diet_type: item.dietType || 'VEG',
+      prep_mins: item.prepMins ?? 3,
+      bestseller: Boolean(item.bestseller),
+      fitness_tag: TAG_TO_DB[item.tag] || 'QUICK_BREAKFAST',
+      season_tag: item.season || 'ALL_YEAR',
+      prepared_qty: item.prepared ?? 0,
+      walk_in_buffer: item.walkInBuffer ?? 0,
+      daily_stock: item.stock ?? 0,
+      sold_qty: item.sold ?? 0,
+    }));
+    const { error: itemsErr } = await supabase.from('menu_items').insert(itemsPayload);
+    if (itemsErr) throw itemsErr;
+  }
+  return { skipped: false };
+}
+
+export async function insertMenuItemToSupabase(stallId, item) {
+  if (!supabase) return { skipped: true };
+  const { error } = await supabase.from('menu_items').insert({
+    id: item.id,
+    stall_id: stallId,
+    name: item.name,
+    price_inr: item.price,
+    unit_cost_inr: item.unitCost ?? 0,
+    protein_grams: item.proteinGrams ?? 0,
+    diet_type: item.dietType || 'VEG',
+    prep_mins: item.prepMins ?? 3,
+    bestseller: Boolean(item.bestseller),
+    fitness_tag: TAG_TO_DB[item.tag] || 'QUICK_BREAKFAST',
+    season_tag: item.season || 'ALL_YEAR',
+    prepared_qty: item.prepared ?? 0,
+    walk_in_buffer: item.walkInBuffer ?? 0,
+    daily_stock: item.stock ?? 0,
+    sold_qty: item.sold ?? 0,
+  });
+  if (error) throw error;
+  return { skipped: false };
+}
+
+export async function upsertZoneToSupabase(zone) {
+  if (!supabase) return { skipped: true };
+  const { error } = await supabase.from('zones').upsert({
+    id: zone.id && zone.id.includes('-') && zone.id.length === 36 ? zone.id : generateUuid(),
+    name: zone.name,
+    center_lat: zone.centerLat,
+    center_lng: zone.centerLng,
+    radius_meters: zone.radiusMeters,
+    is_active: true,
+  });
+  if (error) throw error;
+  return { skipped: false };
+}
+
 export async function fetchNearbyStallsRPC(lat, lng, radiusMeters = 500) {
   if (!supabase) return null;
   const { data, error } = await supabase.rpc('get_nearby_stalls', {
@@ -35,9 +333,6 @@ export async function fetchNearbyStallsRPC(lat, lng, radiusMeters = 500) {
   return data;
 }
 
-/**
- * Call `handle_rain_rollover` RPC to pause stall & extend active passes by +1 day.
- */
 export async function triggerRainRolloverRPC(stallId) {
   if (!supabase) return null;
   const { data, error } = await supabase.rpc('handle_rain_rollover', {
@@ -47,23 +342,17 @@ export async function triggerRainRolloverRPC(stallId) {
   return data;
 }
 
-/**
- * Safely sync stock update to Supabase if configured.
- */
-export async function syncStockUpdateToSupabase(itemId, nextStock, nextPrepared) {
+export async function syncStockUpdateToSupabase(itemId, nextStock, nextSold, nextPrepared, nextBuffer) {
   if (!supabase) return { skipped: true };
   const payload = { daily_stock: Math.max(0, nextStock) };
-  if (typeof nextPrepared === 'number') {
-    payload.prepared_qty = Math.max(0, nextPrepared);
-  }
+  if (typeof nextSold === 'number') payload.sold_qty = Math.max(0, nextSold);
+  if (typeof nextPrepared === 'number') payload.prepared_qty = Math.max(0, nextPrepared);
+  if (typeof nextBuffer === 'number') payload.walk_in_buffer = Math.max(0, nextBuffer);
   const { error } = await supabase.from('menu_items').update(payload).eq('id', itemId);
   if (error) throw error;
   return { skipped: false };
 }
 
-/**
- * Safely sync order handoff confirmation to Supabase if configured.
- */
 export async function syncOrderStatusToSupabase(orderId, status) {
   if (!supabase) return { skipped: true };
   const { error } = await supabase.from('orders').update({ status }).eq('id', orderId);
@@ -71,9 +360,6 @@ export async function syncOrderStatusToSupabase(orderId, status) {
   return { skipped: false };
 }
 
-/**
- * Safely sync stall fields (open/close, rain mode, GPS pin, clear-out, emergency close).
- */
 export async function syncStallPatchToSupabase(stallId, patch) {
   if (!supabase) return { skipped: true };
   const { error } = await supabase.from('stalls').update(patch).eq('id', stallId);
@@ -81,9 +367,6 @@ export async function syncStallPatchToSupabase(stallId, patch) {
   return { skipped: false };
 }
 
-/**
- * Lightweight localStorage persistence helpers for ₹0 offline/demo fallback.
- */
 export function loadLocalState(key, fallback) {
   try {
     const raw = localStorage.getItem(key);
