@@ -41,27 +41,39 @@ if (!url || !anonKey || url.includes('your-project-id')) {
 }
 
 const supabase = createClient(url, anonKey);
-const checks = [
-  'zones',
-  'stalls',
-  'menu_items',
-  'orders',
-  'routine_passes',
-  'v_next_day_prep_forecast',
-];
+const publicChecks = ['zones', 'stalls', 'menu_items'];
+const rlsGuardedChecks = ['orders', 'routine_passes', 'v_next_day_prep_forecast'];
 
 let hasError = false;
 const startTotal = Date.now();
 
 console.log(`Checking ProtiDesk PostgreSQL health at ${url} ...`);
 
-for (const target of checks) {
+for (const target of publicChecks) {
   const t0 = Date.now();
   const { data, error } = await supabase.from(target).select('*').limit(100);
   const ms = Date.now() - t0;
   if (error) {
     hasError = true;
     console.error(`❌ ${target}: ${error.message} (${ms}ms)`);
+  } else {
+    console.log(`✅ ${target}: OK (${data?.length ?? 0} rows, ${ms}ms)`);
+  }
+}
+
+for (const target of rlsGuardedChecks) {
+  const t0 = Date.now();
+  const { data, error } = await supabase.from(target).select('*').limit(100);
+  const ms = Date.now() - t0;
+  if (error) {
+    const strictRlsBlocked =
+      error.code === '42501' || /permission denied|row-level security/i.test(error.message || '');
+    if (strictRlsBlocked) {
+      console.log(`🔒 ${target}: strict RLS active (anon blocked as intended, ${ms}ms)`);
+    } else {
+      hasError = true;
+      console.error(`❌ ${target}: ${error.message} (${ms}ms)`);
+    }
   } else {
     console.log(`✅ ${target}: OK (${data?.length ?? 0} rows, ${ms}ms)`);
   }

@@ -2,13 +2,17 @@
 -- Realtime Routine Passes, and Atomic 8:30 AM Order / Cancellation RPCs.
 -- Safe & idempotent for existing ProtiDesk Supabase databases.
 
--- 1. Missing Foreign Key & Query-Path Indexes
+-- 1. Column Upgrades, Missing Foreign Key & Query-Path Indexes
+ALTER TABLE public.stalls ADD COLUMN IF NOT EXISTS last_rollover_on DATE;
+ALTER TABLE public.routine_passes ADD COLUMN IF NOT EXISTS menu_item_id UUID REFERENCES public.menu_items(id) ON DELETE SET NULL;
+
 CREATE INDEX IF NOT EXISTS idx_users_auth_uid ON public.users (auth_uid);
 CREATE INDEX IF NOT EXISTS idx_stalls_vendor_id ON public.stalls (vendor_id);
 CREATE INDEX IF NOT EXISTS idx_stalls_zone_id ON public.stalls (zone_id);
 CREATE INDEX IF NOT EXISTS idx_menu_items_stall_active ON public.menu_items (stall_id, is_active);
 CREATE INDEX IF NOT EXISTS idx_routine_passes_buyer_status ON public.routine_passes (buyer_id, status);
 CREATE INDEX IF NOT EXISTS idx_routine_passes_stall_status ON public.routine_passes (stall_id, status);
+CREATE INDEX IF NOT EXISTS idx_routine_passes_menu_item_id ON public.routine_passes (menu_item_id);
 CREATE INDEX IF NOT EXISTS idx_orders_buyer_created ON public.orders (buyer_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_orders_stall_slot_status ON public.orders (stall_id, slot_time, status);
 CREATE INDEX IF NOT EXISTS idx_orders_menu_item_id ON public.orders (menu_item_id);
@@ -62,6 +66,131 @@ DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
 CREATE TRIGGER on_auth_user_created
   AFTER INSERT ON auth.users
   FOR EACH ROW EXECUTE FUNCTION public.handle_new_auth_user();
+
+CREATE OR REPLACE FUNCTION public.guard_user_role()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SET search_path = ''
+AS $$
+BEGIN
+  IF current_user IN ('anon', 'authenticated') AND NOT (SELECT public.is_admin()) THEN
+    IF TG_OP = 'INSERT' THEN
+      NEW.role := CASE WHEN NEW.role = 'VENDOR' THEN 'VENDOR' ELSE 'BUYER' END;
+    ELSE
+      NEW.role := OLD.role;
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS guard_user_role ON public.users;
+CREATE TRIGGER guard_user_role
+  BEFORE INSERT OR UPDATE ON public.users
+  FOR EACH ROW EXECUTE FUNCTION public.guard_user_role();
+
+CREATE OR REPLACE FUNCTION public.guard_stall_approval()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SET search_path = ''
+AS $$
+BEGIN
+  IF current_user IN ('anon', 'authenticated') AND NOT (SELECT public.is_admin()) THEN
+    IF TG_OP = 'INSERT' THEN
+      NEW.approval_status := 'PENDING';
+      NEW.verified_clean := FALSE;
+      NEW.hygiene_fssai_verified := FALSE;
+    ELSE
+      NEW.approval_status := OLD.approval_status;
+      NEW.verified_clean := OLD.verified_clean;
+      NEW.hygiene_fssai_verified := OLD.hygiene_fssai_verified;
+      NEW.vendor_id := OLD.vendor_id;
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS guard_stall_approval ON public.stalls;
+CREATE TRIGGER guard_stall_approval
+  BEFORE INSERT OR UPDATE ON public.stalls
+  FOR EACH ROW EXECUTE FUNCTION public.guard_stall_approval();
+
+CREATE OR REPLACE FUNCTION public.handle_rain_rollover(target_stall_id UUID)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  updated_passes INTEGER := 0;
+  v_today DATE := (NOW() AT TIME ZONE 'Asia/Kolkata')::DATE;
+  v_already_rolled BOOLEAN := TRUE;
+BEGIN
+  IF NOT (
+    (SELECT public.is_admin())
+    OR EXISTS (
+      SELECT 1 FROM public.stalls s
+      WHERE s.id = target_stall_id AND s.vendor_id = (SELECT public.current_app_user_id())
+    )
+  ) THEN
+    RAISE EXCEPTION 'Unauthorized: only the stall owner or admin can pause for rain';
+  END IF;
+
+  UPDATE public.stalls
+  SET rain_mode = 'PAUSED_RAIN',
+      is_open = FALSE,
+      last_checkin_at = NOW()
+  WHERE id = target_stall_id;
+
+  UPDATE public.stalls
+  SET last_rollover_on = v_today
+  WHERE id = target_stall_id
+    AND last_rollover_on IS DISTINCT FROM v_today;
+
+  IF FOUND THEN
+    v_already_rolled := FALSE;
+    UPDATE public.routine_passes
+    SET remaining_days = remaining_days + 1,
+        rollover_days_added = rollover_days_added + 1
+    WHERE stall_id = target_stall_id
+      AND status = 'ACTIVE';
+
+    GET DIAGNOSTICS updated_passes = ROW_COUNT;
+  END IF;
+
+  RETURN jsonb_build_object(
+    'stall_id', target_stall_id,
+    'rain_mode', 'PAUSED_RAIN',
+    'rollover_date_ist', v_today,
+    'already_rolled_over_today', v_already_rolled,
+    'passes_extended', updated_passes
+  );
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.buyer_ping(
+  p_order_id UUID,
+  p_claim_paid BOOLEAN DEFAULT FALSE
+)
+RETURNS VOID
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+  UPDATE public.orders
+  SET
+    two_mins_away = two_mins_away OR NOT COALESCE(p_claim_paid, FALSE),
+    payment_status = CASE
+      WHEN COALESCE(p_claim_paid, FALSE) AND payment_status = 'PAY_AT_PICKUP' THEN 'CLAIMED_PAID'
+      ELSE payment_status
+    END
+  WHERE id = p_order_id
+    AND (
+      buyer_id = (SELECT public.current_app_user_id())
+      OR ((SELECT auth.uid()) IS NULL AND buyer_id IS NULL)
+    );
+$$;
 
 -- 3. Atomic Rush-Hour Order Placement RPC
 CREATE OR REPLACE FUNCTION public.place_express_order(
@@ -266,8 +395,20 @@ BEGIN
 EXCEPTION WHEN duplicate_object THEN NULL;
 END $$;
 
+DO $$
+BEGIN
+  ALTER PUBLICATION supabase_realtime ADD TABLE public.zones;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+REVOKE EXECUTE ON FUNCTION public.handle_rain_rollover(UUID) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.handle_rain_rollover(UUID) TO authenticated;
+
 REVOKE EXECUTE ON FUNCTION public.place_express_order(UUID, UUID, UUID, CHAR(4), TEXT, INTEGER, TEXT, TEXT[], TEXT) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.place_express_order(UUID, UUID, UUID, CHAR(4), TEXT, INTEGER, TEXT, TEXT[], TEXT) TO authenticated;
 
 REVOKE EXECUTE ON FUNCTION public.cancel_order_and_restore_stock(UUID) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.cancel_order_and_restore_stock(UUID) TO authenticated;
+
+REVOKE EXECUTE ON FUNCTION public.buyer_ping(UUID, BOOLEAN) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.buyer_ping(UUID, BOOLEAN) TO authenticated;

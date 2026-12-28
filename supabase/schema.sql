@@ -69,11 +69,13 @@ CREATE TABLE IF NOT EXISTS public.stalls (
   lat DOUBLE PRECISION GENERATED ALWAYS AS (ST_Y(location::geometry)) STORED,
   lng DOUBLE PRECISION GENERATED ALWAYS AS (ST_X(location::geometry)) STORED,
   last_checkin_at TIMESTAMPTZ,
+  last_rollover_on DATE,
   created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
 ALTER TABLE public.stalls ADD COLUMN IF NOT EXISTS phone TEXT;
 ALTER TABLE public.stalls ADD COLUMN IF NOT EXISTS clear_out_saved_count INTEGER DEFAULT 0;
+ALTER TABLE public.stalls ADD COLUMN IF NOT EXISTS last_rollover_on DATE;
 
 -- =========================================================================
 -- 4. Menu Items (Macros, Unit Cost P&L, Season Tags & Walk-In Buffer Rule)
@@ -111,6 +113,7 @@ CREATE TABLE IF NOT EXISTS public.routine_passes (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   buyer_id UUID REFERENCES public.users(id) ON DELETE CASCADE,
   stall_id UUID REFERENCES public.stalls(id) ON DELETE CASCADE,
+  menu_item_id UUID REFERENCES public.menu_items(id) ON DELETE SET NULL,
   plan_type TEXT CHECK (plan_type IN ('OFFICE_5DAY', 'GYM_6DAY')) NOT NULL,
   remaining_days INTEGER NOT NULL CHECK (remaining_days >= 0),
   total_days INTEGER NOT NULL CHECK (total_days > 0),
@@ -119,6 +122,8 @@ CREATE TABLE IF NOT EXISTS public.routine_passes (
   status TEXT CHECK (status IN ('ACTIVE', 'PAUSED', 'COMPLETED')) DEFAULT 'ACTIVE',
   created_at TIMESTAMPTZ DEFAULT NOW()
 );
+
+ALTER TABLE public.routine_passes ADD COLUMN IF NOT EXISTS menu_item_id UUID REFERENCES public.menu_items(id) ON DELETE SET NULL;
 
 -- =========================================================================
 -- 6. Orders (Express Pickup, Direct UPI Claim & Drive-By Ping)
@@ -183,6 +188,7 @@ CREATE INDEX IF NOT EXISTS idx_stalls_zone_id ON public.stalls (zone_id);
 CREATE INDEX IF NOT EXISTS idx_menu_items_stall_active ON public.menu_items (stall_id, is_active);
 CREATE INDEX IF NOT EXISTS idx_routine_passes_buyer_status ON public.routine_passes (buyer_id, status);
 CREATE INDEX IF NOT EXISTS idx_routine_passes_stall_status ON public.routine_passes (stall_id, status);
+CREATE INDEX IF NOT EXISTS idx_routine_passes_menu_item_id ON public.routine_passes (menu_item_id);
 CREATE INDEX IF NOT EXISTS idx_orders_buyer_created ON public.orders (buyer_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_orders_stall_slot_status ON public.orders (stall_id, slot_time, status);
 CREATE INDEX IF NOT EXISTS idx_orders_menu_item_id ON public.orders (menu_item_id);
@@ -190,25 +196,31 @@ CREATE INDEX IF NOT EXISTS idx_inventory_logs_stall_date ON public.daily_invento
 CREATE INDEX IF NOT EXISTS idx_inventory_logs_menu_item_id ON public.daily_inventory_logs (menu_item_id);
 
 -- =========================================================================
--- Morning Prep Forecast View
+-- Morning Prep Forecast View (Security Invoker + Accurate Lateral Aggregation)
 -- =========================================================================
-CREATE OR REPLACE VIEW public.v_next_day_prep_forecast AS
+CREATE OR REPLACE VIEW public.v_next_day_prep_forecast
+WITH (security_invoker = true) AS
 SELECT
   s.id AS stall_id,
   s.name AS stall_name,
   m.id AS menu_item_id,
   m.name AS item_name,
-  COUNT(DISTINCT rp.id) FILTER (WHERE rp.status = 'ACTIVE') AS confirmed_pass_orders,
-  COALESCE(ROUND(AVG(l.sold_qty)), 0)::INTEGER AS avg_daily_sold,
-  (
-    COUNT(DISTINCT rp.id) FILTER (WHERE rp.status = 'ACTIVE')
-    + COALESCE(ROUND(AVG(l.sold_qty) * 0.35), 0)
-  )::INTEGER AS recommended_prep_qty
+  p.n AS confirmed_pass_orders,
+  l.avg_sold AS avg_daily_sold,
+  (p.n + ROUND(l.avg_sold * 0.35))::INTEGER AS recommended_prep_qty
 FROM public.stalls s
 JOIN public.menu_items m ON m.stall_id = s.id AND m.is_active = TRUE
-LEFT JOIN public.routine_passes rp ON rp.stall_id = s.id AND rp.status = 'ACTIVE'
-LEFT JOIN public.daily_inventory_logs l ON l.menu_item_id = m.id
-GROUP BY s.id, s.name, m.id, m.name;
+CROSS JOIN LATERAL (
+  SELECT COUNT(*)::INTEGER AS n
+  FROM public.routine_passes rp
+  WHERE rp.status = 'ACTIVE'
+    AND (rp.menu_item_id = m.id OR (rp.menu_item_id IS NULL AND rp.stall_id = s.id))
+) p
+CROSS JOIN LATERAL (
+  SELECT COALESCE(ROUND(AVG(d.sold_qty)), 0)::INTEGER AS avg_sold
+  FROM public.daily_inventory_logs d
+  WHERE d.menu_item_id = m.id
+) l;
 
 GRANT SELECT ON public.v_next_day_prep_forecast TO anon, authenticated;
 
@@ -262,6 +274,56 @@ DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
 CREATE TRIGGER on_auth_user_created
   AFTER INSERT ON auth.users
   FOR EACH ROW EXECUTE FUNCTION public.handle_new_auth_user();
+
+-- Server-side trigger guards (defense-in-depth alongside RLS)
+CREATE OR REPLACE FUNCTION public.guard_user_role()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SET search_path = ''
+AS $$
+BEGIN
+  IF current_user IN ('anon', 'authenticated') AND NOT (SELECT public.is_admin()) THEN
+    IF TG_OP = 'INSERT' THEN
+      NEW.role := CASE WHEN NEW.role = 'VENDOR' THEN 'VENDOR' ELSE 'BUYER' END;
+    ELSE
+      NEW.role := OLD.role;
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS guard_user_role ON public.users;
+CREATE TRIGGER guard_user_role
+  BEFORE INSERT OR UPDATE ON public.users
+  FOR EACH ROW EXECUTE FUNCTION public.guard_user_role();
+
+CREATE OR REPLACE FUNCTION public.guard_stall_approval()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SET search_path = ''
+AS $$
+BEGIN
+  IF current_user IN ('anon', 'authenticated') AND NOT (SELECT public.is_admin()) THEN
+    IF TG_OP = 'INSERT' THEN
+      NEW.approval_status := 'PENDING';
+      NEW.verified_clean := FALSE;
+      NEW.hygiene_fssai_verified := FALSE;
+    ELSE
+      NEW.approval_status := OLD.approval_status;
+      NEW.verified_clean := OLD.verified_clean;
+      NEW.hygiene_fssai_verified := OLD.hygiene_fssai_verified;
+      NEW.vendor_id := OLD.vendor_id;
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS guard_stall_approval ON public.stalls;
+CREATE TRIGGER guard_stall_approval
+  BEFORE INSERT OR UPDATE ON public.stalls
+  FOR EACH ROW EXECUTE FUNCTION public.guard_stall_approval();
 
 -- =========================================================================
 -- RPC 1: 500m Radius Discovery Query (Free PostGIS Geospatial Lookup)
@@ -328,7 +390,7 @@ AS $$
 $$;
 
 -- =========================================================================
--- RPC 2: Automatic Rain Pause & +1 Day Routine Pass Rollover
+-- RPC 2: Automatic Rain Pause & Idempotent Once-Per-Day IST Routine Pass Rollover
 -- =========================================================================
 CREATE OR REPLACE FUNCTION public.handle_rain_rollover(target_stall_id UUID)
 RETURNS JSONB
@@ -337,7 +399,9 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
 DECLARE
-  updated_passes INTEGER;
+  updated_passes INTEGER := 0;
+  v_today DATE := (NOW() AT TIME ZONE 'Asia/Kolkata')::DATE;
+  v_already_rolled BOOLEAN := TRUE;
 BEGIN
   IF NOT (
     (SELECT public.is_admin())
@@ -355,17 +419,27 @@ BEGIN
       last_checkin_at = NOW()
   WHERE id = target_stall_id;
 
-  UPDATE public.routine_passes
-  SET remaining_days = remaining_days + 1,
-      rollover_days_added = rollover_days_added + 1
-  WHERE stall_id = target_stall_id
-    AND status = 'ACTIVE';
+  UPDATE public.stalls
+  SET last_rollover_on = v_today
+  WHERE id = target_stall_id
+    AND last_rollover_on IS DISTINCT FROM v_today;
 
-  GET DIAGNOSTICS updated_passes = ROW_COUNT;
+  IF FOUND THEN
+    v_already_rolled := FALSE;
+    UPDATE public.routine_passes
+    SET remaining_days = remaining_days + 1,
+        rollover_days_added = rollover_days_added + 1
+    WHERE stall_id = target_stall_id
+      AND status = 'ACTIVE';
+
+    GET DIAGNOSTICS updated_passes = ROW_COUNT;
+  END IF;
 
   RETURN jsonb_build_object(
     'stall_id', target_stall_id,
     'rain_mode', 'PAUSED_RAIN',
+    'rollover_date_ist', v_today,
+    'already_rolled_over_today', v_already_rolled,
     'passes_extended', updated_passes
   );
 END;
@@ -573,6 +647,32 @@ END;
 $$;
 
 -- =========================================================================
+-- RPC 5: Scoped Buyer Ping & UPI Payment Claim (Cannot mutate price/status)
+-- =========================================================================
+CREATE OR REPLACE FUNCTION public.buyer_ping(
+  p_order_id UUID,
+  p_claim_paid BOOLEAN DEFAULT FALSE
+)
+RETURNS VOID
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+  UPDATE public.orders
+  SET
+    two_mins_away = two_mins_away OR NOT COALESCE(p_claim_paid, FALSE),
+    payment_status = CASE
+      WHEN COALESCE(p_claim_paid, FALSE) AND payment_status = 'PAY_AT_PICKUP' THEN 'CLAIMED_PAID'
+      ELSE payment_status
+    END
+  WHERE id = p_order_id
+    AND (
+      buyer_id = (SELECT public.current_app_user_id())
+      OR ((SELECT auth.uid()) IS NULL AND buyer_id IS NULL)
+    );
+$$;
+
+-- =========================================================================
 -- Row Level Security (RLS) Policies (InitPlan Cached via SELECT wrapper)
 -- =========================================================================
 ALTER TABLE public.users ENABLE ROW LEVEL SECURITY;
@@ -737,7 +837,11 @@ DROP POLICY IF EXISTS "orders_buyer_insert" ON public.orders;
 CREATE POLICY "orders_buyer_insert" ON public.orders
   FOR INSERT
   WITH CHECK (
-    buyer_id = (SELECT public.current_app_user_id())
+    (
+      buyer_id = (SELECT public.current_app_user_id())
+      AND status = 'PREPPING'
+      AND payment_status IN ('PAY_AT_PICKUP', 'CLAIMED_PAID')
+    )
     OR (SELECT public.is_admin())
   );
 
@@ -811,6 +915,12 @@ BEGIN
 EXCEPTION WHEN duplicate_object THEN NULL;
 END $$;
 
+DO $$
+BEGIN
+  ALTER PUBLICATION supabase_realtime ADD TABLE public.zones;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
 -- Least-Privilege Function Grants (Production: mutating RPCs require authenticated session;
 -- pilot/demo opens anon via dev_demo_rls.sql explicitly)
 REVOKE EXECUTE ON FUNCTION public.handle_rain_rollover(UUID) FROM PUBLIC, anon;
@@ -821,5 +931,8 @@ GRANT EXECUTE ON FUNCTION public.place_express_order(UUID, UUID, UUID, CHAR(4), 
 
 REVOKE EXECUTE ON FUNCTION public.cancel_order_and_restore_stock(UUID) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.cancel_order_and_restore_stock(UUID) TO authenticated;
+
+REVOKE EXECUTE ON FUNCTION public.buyer_ping(UUID, BOOLEAN) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.buyer_ping(UUID, BOOLEAN) TO authenticated;
 
 GRANT EXECUTE ON FUNCTION public.get_nearby_stalls(DOUBLE PRECISION, DOUBLE PRECISION, INTEGER) TO anon, authenticated;

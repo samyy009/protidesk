@@ -121,6 +121,7 @@ export function mapDbPassToUi(row, stalls = []) {
     planType: row.plan_type,
     title: row.plan_type === 'GYM_6DAY' ? '6-Day Gym Pass' : '5-Day Office Pass',
     stallId: row.stall_id,
+    menuItemId: row.menu_item_id || null,
     stallName: stall?.name || 'Local Stall',
     slot: row.pickup_slot || '08:30 AM',
     totalDays: row.total_days ?? (row.plan_type === 'GYM_6DAY' ? 6 : 5),
@@ -330,11 +331,36 @@ export async function updateOrderInSupabase(orderId, patch) {
   return { skipped: false };
 }
 
+/**
+ * Safely send a buyer 2-mins-away ping or direct UPI CLAIMED_PAID flag via RPC.
+ * Falls back cleanly to table update in open demo mode if Migration 002 is not yet applied.
+ */
+export async function sendBuyerPingInSupabase(orderId, claimPaid = false) {
+  if (!supabase) return { skipped: true };
+  const { error } = await supabase.rpc('buyer_ping', {
+    p_order_id: orderId,
+    p_claim_paid: Boolean(claimPaid),
+  });
+
+  if (error) {
+    const missingRpc = error.code === 'PGRST202' || error.code === '42883';
+    if (missingRpc) {
+      const patch = claimPaid ? { payment_status: 'CLAIMED_PAID' } : { two_mins_away: true };
+      await updateOrderInSupabase(orderId, patch);
+      return { skipped: false, fallback: true };
+    }
+    throw error;
+  }
+
+  return { skipped: false, fallback: false };
+}
+
 export async function insertRoutinePassToSupabase(pass) {
   if (!supabase) return { skipped: true };
   const { error } = await supabase.from('routine_passes').insert({
     id: pass.id,
     stall_id: pass.stallId,
+    menu_item_id: pass.menuItemId || null,
     plan_type: pass.planType,
     remaining_days: pass.remainingDays,
     total_days: pass.totalDays,

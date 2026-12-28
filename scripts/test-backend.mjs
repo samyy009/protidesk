@@ -1,0 +1,190 @@
+/**
+ * ProtiDesk Backend & Service Layer Unit Tests (Zero external dependencies, runs offline in CI).
+ * Verifies authService SHA-256 local auth, offlineSync queue resilience, automationEngine rules,
+ * and supabaseClient local fallbacks & DB mappers.
+ * Usage: node scripts/test-backend.mjs
+ */
+import assert from 'node:assert/strict';
+import { createServer } from 'vite';
+
+function createMemoryStorage() {
+  const map = new Map();
+  return {
+    getItem: (k) => (map.has(k) ? map.get(k) : null),
+    setItem: (k, v) => map.set(k, String(v)),
+    removeItem: (k) => map.delete(k),
+    _map: map,
+  };
+}
+
+globalThis.localStorage = createMemoryStorage();
+
+const server = await createServer({
+  envDir: './scripts', // Isolate from local .env so LOCAL fallback paths run deterministically
+  server: { middlewareMode: true },
+  appType: 'custom',
+});
+
+try {
+  const auth = await server.ssrLoadModule('/src/services/authService.js');
+  const offline = await server.ssrLoadModule('/src/services/offlineSync.js');
+  const auto = await server.ssrLoadModule('/src/services/automationEngine.js');
+  const sb = await server.ssrLoadModule('/src/services/supabaseClient.js');
+
+  // 1. authService: SHA-256 local demo hashing, duplicate guard, password check, legacy support
+  const reg = await auth.registerBuyerAccount({
+    fullName: 'Rohan Gym',
+    phone: '9876543210',
+    email: 'rohan@protidesk.in',
+    password: 'StrongPassword1',
+    area: 'HSR Sector 2',
+  });
+  assert.equal(reg.user.role, 'BUYER');
+  assert.equal(reg.user.mode, 'LOCAL_ACCOUNT');
+  assert.equal(reg.user.password, undefined);
+
+  const storedAccounts = JSON.parse(
+    globalThis.localStorage.getItem('protidesk_buyer_accounts_v1')
+  );
+  assert.equal(storedAccounts.length, 1);
+  assert.match(storedAccounts[0].password, /^sha256:[a-f0-9]{64}$/);
+
+  const logged = await auth.loginAccount({
+    identifier: '9876543210',
+    password: 'StrongPassword1',
+  });
+  assert.equal(logged.email, 'rohan@protidesk.in');
+  assert.equal(logged.password, undefined);
+
+  await assert.rejects(
+    () => auth.loginAccount({ identifier: '9876543210', password: 'Wrong' }),
+    /Incorrect password/
+  );
+  await assert.rejects(
+    () =>
+      auth.registerBuyerAccount({
+        fullName: 'Dup',
+        phone: '9876543210',
+        email: 'rohan2@protidesk.in',
+        password: 'x',
+        area: 'HSR',
+      }),
+    /already exists/
+  );
+
+  // Legacy plaintext compatibility
+  storedAccounts.push({
+    id: 'legacy-1',
+    phone: '9000000099',
+    email: 'legacy@protidesk.in',
+    password: 'old-plain-password',
+    role: 'BUYER',
+  });
+  globalThis.localStorage.setItem(
+    'protidesk_buyer_accounts_v1',
+    JSON.stringify(storedAccounts)
+  );
+  const legacyLogin = await auth.loginAccount({
+    identifier: '9000000099',
+    password: 'old-plain-password',
+  });
+  assert.equal(legacyLogin.id, 'legacy-1');
+
+  const resetMsg = await auth.requestPasswordReset('rohan@protidesk.in');
+  assert.match(resetMsg, /local demo mode/i);
+  console.log('✅ authService tests passed');
+
+  // 2. offlineSync: retry partial failures cleanly without dropping queued vendor taps
+  offline.clearOfflineQueue();
+  offline.enqueueOfflineAction({ type: 'STOCK', itemId: 'item-1', nextStock: 19 });
+  offline.enqueueOfflineAction({ type: 'ORDER_PICKED_UP', orderId: 'ord-2' });
+  assert.equal(offline.getOfflineQueue().length, 2);
+
+  const flushRes = await offline.flushOfflineQueue(async (action) => {
+    if (action.type === 'ORDER_PICKED_UP') {
+      throw new Error('Transient 4G drop');
+    }
+  });
+  assert.equal(flushRes.synced, 1);
+  assert.equal(flushRes.remaining.length, 1);
+  assert.equal(flushRes.remaining[0].type, 'ORDER_PICKED_UP');
+  console.log('✅ offlineSync queue resilience tests passed');
+
+  // 3. automationEngine: Clear-Out, Dead-Man's Switch, Hygiene Renewal & Prep Forecast
+  const now = new Date(2026, 11, 28, 10, 0, 0);
+
+  const clearOut = auto.evaluateClearOutSuggestion(
+    {
+      isOpen: true,
+      emergencyClosed: false,
+      clearOutActive: false,
+      closingTime: '10:30 AM',
+      items: [{ stock: 8 }],
+    },
+    now
+  );
+  assert.equal(clearOut.shouldSuggest, true);
+
+  const deadMan = auto.evaluateDeadManSwitch(
+    { isOpen: true, lastCheckinAt: new Date(now.getTime() - 40 * 60000).toISOString() },
+    now
+  );
+  assert.equal(deadMan.isStale, true);
+
+  const hygiene = auto.evaluateHygieneRenewal(
+    { hygieneLastCheckedAt: new Date(now.getTime() - 8 * 86400000).toISOString() },
+    now
+  );
+  assert.equal(hygiene.isDue, true);
+
+  const forecast = auto.computeMorningPrepForecast(
+    { id: 's1', items: [{ sold: 20 }] },
+    [
+      { stallId: 's1', status: 'ACTIVE' },
+      { stallId: 's1', status: 'ACTIVE' },
+      { stallId: 's2', status: 'ACTIVE' },
+    ]
+  );
+  assert.equal(forecast.confirmedPasses, 2);
+  assert.equal(forecast.estimatedWalkIn, 7);
+  assert.equal(forecast.recommendedTotal, 9);
+  console.log('✅ automationEngine logic tests passed');
+
+  // 4. supabaseClient: LOCAL mode safety & DB row mappers
+  assert.equal(sb.isSupabaseConfigured, false);
+  const dummyOrder = {
+    id: sb.generateUuid(),
+    stallId: 's1',
+    itemId: 'i1',
+    code: '1234',
+    slot: '08:30 AM',
+  };
+  assert.equal((await sb.placeOrderAtomicInSupabase(dummyOrder)).skipped, true);
+  assert.equal((await sb.cancelOrderAtomicInSupabase(dummyOrder.id)).skipped, true);
+  assert.equal((await sb.sendBuyerPingInSupabase(dummyOrder.id, true)).skipped, true);
+  assert.equal(
+    (await sb.logDailyInventoryToSupabase({ stallId: 's1', menuItemId: 'i1' })).skipped,
+    true
+  );
+
+  const mappedPass = sb.mapDbPassToUi(
+    {
+      id: 'p1',
+      stall_id: 's1',
+      menu_item_id: 'm1',
+      plan_type: 'GYM_6DAY',
+      remaining_days: 6,
+      total_days: 6,
+      rollover_days_added: 1,
+      pickup_slot: '07:30 AM',
+      status: 'ACTIVE',
+    },
+    [{ id: 's1', name: 'Raju Cart' }]
+  );
+  assert.equal(mappedPass.menuItemId, 'm1');
+  assert.equal(mappedPass.rolloverDaysAdded, 1);
+  assert.equal(mappedPass.stallName, 'Raju Cart');
+  console.log('✅ supabaseClient fallback & mapper tests passed');
+} finally {
+  await server.close();
+}
