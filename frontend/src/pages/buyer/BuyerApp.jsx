@@ -1496,7 +1496,7 @@ export default function BuyerApp({
                       {streakDays}-Day Streak
                     </p>
                     <p className="font-body text-body-sm text-light-on-surface-variant tabular-nums">
-                      {totalOrdersCount} pickups · ₹0 delivery fee
+                      {validOrders.length} pickups · ₹0 delivery fee
                     </p>
                   </div>
                   <div className="rounded-lg bg-light-surface-container-lowest px-3 py-2 text-right shadow-sm">
