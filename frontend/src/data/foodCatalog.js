@@ -77,10 +77,10 @@ export function getItemImage(item) {
   const name = (item?.name || '').toLowerCase();
   if (name.includes('poha')) return '/images/kanda_poha.jpg';
   if (name.includes('wrap') || name.includes('roll') || name.includes('egg')) {
-    return '/images/hero_healthy_bowls.jpg';
+    return '/images/food_egg_wrap.jpg';
   }
   if (name.includes('makhana') || name.includes('chana') || name.includes('corn')) {
-    return '/images/sprouts_chaat.jpg';
+    return '/images/food_makhana_snack.jpg';
   }
   if (name.includes('paneer') || name.includes('chickpea')) return '/images/paneer_bowl.jpg';
   if (name.includes('sprout') || name.includes('moong') || name.includes('chaat')) {
@@ -129,4 +129,38 @@ export function stallMatchesCategory(stall, categoryId) {
   if (!categoryId || categoryId === 'ALL') return true;
   if (stall?.foodCategories?.includes(categoryId)) return true;
   return (stall?.items || []).some((item) => itemMatchesCategory(item, categoryId));
+}
+
+const SEED_ALIAS_MAP = {
+  'stall-1': '22222222-2222-4222-8222-222222222201',
+  'stall-2': '22222222-2222-4222-8222-222222222202',
+  'stall-3': '22222222-2222-4222-8222-222222222203',
+  'stall-4': '22222222-2222-4222-8222-222222222202',
+};
+
+/**
+ * Resolve either UUID stall IDs (live Supabase) or short mock aliases (`stall-1`..`stall-4`)
+ * so QR standees and LandingPage cards never fail with "Stall not found".
+ */
+export function resolveStallById(stalls = [], rawId = '') {
+  if (!Array.isArray(stalls) || stalls.length === 0 || !rawId) return null;
+
+  const exact = stalls.find((s) => s.id === rawId);
+  if (exact) return exact;
+
+  const mappedUuid = SEED_ALIAS_MAP[rawId];
+  if (mappedUuid) {
+    const bySeedUuid = stalls.find((s) => s.id === mappedUuid);
+    if (bySeedUuid) return bySeedUuid;
+  }
+
+  const slugMatch = /^stall-(\d+)$/i.exec(rawId);
+  if (slugMatch) {
+    const activeList = stalls.filter((s) => s.approvalStatus !== 'SUSPENDED');
+    const pool = activeList.length > 0 ? activeList : stalls;
+    const idx = (Math.max(1, Number(slugMatch[1])) - 1) % pool.length;
+    return pool[idx] || pool[0];
+  }
+
+  return null;
 }

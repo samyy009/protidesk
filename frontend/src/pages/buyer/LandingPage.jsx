@@ -326,7 +326,7 @@ export default function LandingPage() {
                 </li>
                 <li>
                   <Link to="/partner" className="hover:text-light-primary">
-                    Food Partners (Phase 2)
+                    Food Partner Hub
                   </Link>
                 </li>
               </ul>
@@ -338,31 +338,19 @@ export default function LandingPage() {
               </h3>
               <ul className="mt-3 space-y-2 font-body text-body-sm text-light-on-surface-variant">
                 <li>
-                  <a
-                    href="#terms"
-                    onClick={(e) => e.preventDefault()}
-                    className="hover:text-light-primary"
-                  >
-                    Terms of Service
+                  <Link to="/marketplace" className="hover:text-light-primary">
+                    Direct UPI (₹0 Platform Fee)
+                  </Link>
+                </li>
+                <li>
+                  <a href="#how-it-works" className="hover:text-light-primary">
+                    How ProtiDesk Works
                   </a>
                 </li>
                 <li>
-                  <a
-                    href="#privacy"
-                    onClick={(e) => e.preventDefault()}
-                    className="hover:text-light-primary"
-                  >
-                    Privacy Policy
-                  </a>
-                </li>
-                <li>
-                  <a
-                    href="#hygiene"
-                    onClick={(e) => e.preventDefault()}
-                    className="hover:text-light-primary"
-                  >
-                    Hygiene Standards
-                  </a>
+                  <Link to="/marketplace" className="hover:text-light-primary">
+                    Hygiene Verified Stalls
+                  </Link>
                 </li>
               </ul>
             </div>

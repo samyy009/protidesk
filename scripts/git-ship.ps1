@@ -54,8 +54,18 @@ if ($stashed) {
   }
 }
 
-Write-Host "2. Running production build check (frontend/ npm run build)..." -ForegroundColor Cyan
+Write-Host "2. Running schema check, backend tests, and production build..." -ForegroundColor Cyan
 $repoRoot = Split-Path -Parent $PSScriptRoot
+node (Join-Path $repoRoot 'scripts\verify-schema.mjs')
+if ($LASTEXITCODE -ne 0) {
+  Write-Error "Schema verification failed. Fix errors before pushing a Pull Request."
+  exit 1
+}
+node (Join-Path $repoRoot 'scripts\test-backend.mjs')
+if ($LASTEXITCODE -ne 0) {
+  Write-Error "Backend tests failed. Fix errors before pushing a Pull Request."
+  exit 1
+}
 Push-Location (Join-Path $repoRoot 'frontend')
 try {
   npm run build
@@ -68,9 +78,9 @@ if ($buildExit -ne 0) {
   exit 1
 }
 
-Write-Host "3. Staging changes safely (blocking .env / .agents)..." -ForegroundColor Cyan
+Write-Host "3. Staging changes safely (blocking .env / .credentials.local / .agents)..." -ForegroundColor Cyan
 git add -A
-git reset -- .env .env.local frontend/.env frontend/.env.local .agents skills-lock.json 2>$null | Out-Null
+git reset -- .env .env.local backend/.env backend/.env.local frontend/.env frontend/.env.local .credentials.local .agents skills-lock.json 2>$null | Out-Null
 
 $staged = git diff --cached --name-only
 if (-not $staged) {

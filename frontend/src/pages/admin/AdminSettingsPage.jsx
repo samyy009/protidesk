@@ -1,10 +1,31 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import { Database, Lock, ShieldCheck, User } from 'lucide-react';
+import StrongPasswordCard from '../../components/dashboard/StrongPasswordCard';
+import { fetchPartnerChangeRequests } from '../../services/dashboardService';
 import { isSupabaseConfigured } from '../../services/supabaseClient';
 
 export default function AdminSettingsPage() {
   const { adminUser } = useOutletContext() || {};
+  const [approvalStatus, setApprovalStatus] = useState(
+    isSupabaseConfigured ? 'Checking...' : 'Local Only'
+  );
+
+  useEffect(() => {
+    if (!isSupabaseConfigured) return;
+    let active = true;
+    fetchPartnerChangeRequests()
+      .then((res) => {
+        if (!active) return;
+        setApprovalStatus(res.migrationMissing ? 'Migration Pending' : 'Enforced in RLS');
+      })
+      .catch(() => {
+        if (active) setApprovalStatus('Check Failed');
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   return (
     <div className="grid grid-cols-1 gap-gutter-lg lg:grid-cols-2">
@@ -87,14 +108,18 @@ export default function AdminSettingsPage() {
           </li>
           <li className="flex items-center justify-between gap-2 rounded-md bg-light-surface-container-low p-3">
             <span className="font-body text-body-md text-light-on-surface">
-              RLS Migration File
+              Partner Change Approval Lock
             </span>
-            <span className="font-mono text-mono-sm text-light-on-surface-variant">
-              admin_partner_dashboards.sql
+            <span className={approvalStatus === 'Enforced in RLS' ? 'badge-stitch-success' : 'badge-stitch-warning'}>
+              {approvalStatus}
             </span>
           </li>
         </ul>
       </section>
+
+      <div className="lg:col-span-2">
+        <StrongPasswordCard role="ADMIN" email={adminUser?.email || ''} />
+      </div>
     </div>
   );
 }

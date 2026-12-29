@@ -66,11 +66,11 @@ export default function AdminWastePage() {
 
         <article className="flex flex-col gap-1 rounded-lg border border-light-outline-variant/60 bg-light-surface-container-lowest p-gutter-md shadow-sm">
           <span className="font-label text-label-md text-light-on-surface-variant">
-            Live Unsold Inventory
+            Live Remaining Stock
           </span>
           <div className="flex items-baseline justify-between gap-2">
             <span className="font-headline text-headline-lg-mobile text-light-secondary tabular-nums md:text-headline-lg">
-              {data.unsoldPortions} portions
+              {data.liveStockPortions ?? data.unsoldPortions} portions
             </span>
             <span className="rounded-full bg-warm-tint px-2 py-0.5 font-label text-label-sm text-light-secondary tabular-nums">
               Across {data.stallsWithStock} stalls

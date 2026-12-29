@@ -1,15 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import { Pencil, Plus, Trash2, UtensilsCrossed, X } from 'lucide-react';
+import PendingChangesBanner from '../../components/dashboard/PendingChangesBanner';
 import {
   DataStateNotice,
   EmptyStateCard,
 } from '../../components/dashboard/DataStateNotice';
 import {
-  createPartnerMenuItem,
-  deletePartnerMenuItem,
   formatINR,
-  updatePartnerMenuItem,
+  submitPartnerChangeRequest,
 } from '../../services/dashboardService';
 
 const CATEGORIES = ['All Items', 'Sprouts & Salads', 'High Protein', 'Breakfast', 'Snacks'];
@@ -17,6 +16,7 @@ const CATEGORIES = ['All Items', 'Sprouts & Salads', 'High Protein', 'Breakfast'
 const EMPTY_FORM = {
   id: null,
   name: '',
+  description: '',
   category: 'Sprouts & Salads',
   price_inr: '',
   protein_grams: '',
@@ -28,11 +28,12 @@ const EMPTY_FORM = {
 };
 
 export default function PartnerMenuPage() {
-  const { stall, bundle, setBundle, setHeaderActions } = useOutletContext();
+  const { partnerUser, stall, bundle, setBundle, setHeaderActions } = useOutletContext();
   const [catFilter, setCatFilter] = useState('All Items');
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
+  const [infoMsg, setInfoMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
 
   useEffect(() => {
@@ -61,32 +62,87 @@ export default function PartnerMenuPage() {
     e.preventDefault();
     setSaving(true);
     setErrorMsg('');
+    setInfoMsg('');
     try {
+      const vendorId = partnerUser?.id || stall.vendor_id;
       if (form.id) {
-        const updated = await updatePartnerMenuItem(form.id, {
+        const parsedPrice = Math.round(Number(form.price_inr) || 0);
+        if (parsedPrice < 1) {
+          throw new Error('Dish price must be at least ₹1.');
+        }
+        const existing = bundle.menuItems.find((m) => m.id === form.id);
+        const proposed = {
           name: form.name.trim(),
+          description: form.description.trim(),
           category: form.category,
-          price_inr: Number(form.price_inr) || 0,
-          protein_grams: Number(form.protein_grams) || 0,
-          calories: Number(form.calories) || 0,
-          prep_time_mins: Number(form.prep_time_mins) || 8,
+          price_inr: parsedPrice,
+          protein_grams: Math.max(0, Number(form.protein_grams) || 0),
+          calories: Math.max(0, Number(form.calories) || 0),
+          prep_time_mins: Math.max(1, Number(form.prep_time_mins) || 8),
           clear_out_eligible: Boolean(form.clear_out_eligible),
+        };
+        const req = await submitPartnerChangeRequest({
+          stallId: stall.id,
+          vendorId,
+          entityType: 'MENU_EDIT',
+          targetId: form.id,
+          title: `Edit dish "${proposed.name}" (₹${proposed.price_inr})`,
+          currentSnapshot: existing
+            ? {
+                name: existing.name,
+                description: existing.description || '',
+                category: existing.category || 'Sprouts & Salads',
+                price_inr: existing.price_inr,
+                protein_grams: existing.protein_grams || 0,
+                calories: existing.calories || 0,
+                prep_time_mins: existing.prep_time_mins || existing.prep_mins || 8,
+                clear_out_eligible: Boolean(existing.clear_out_eligible),
+              }
+            : {},
+          proposedPayload: proposed,
         });
         setBundle((prev) => ({
           ...prev,
-          menuItems: prev.menuItems.map((m) => (m.id === form.id ? { ...m, ...updated } : m)),
+          changeRequests: [req, ...(prev.changeRequests || [])],
         }));
+        setInfoMsg(
+          `Edit request for "${proposed.name}" sent to Admin. Changes will apply once Admin approves.`
+        );
       } else {
-        const created = await createPartnerMenuItem(stall.id, form);
+        const prepared = Math.max(0, Number(form.prepared_qty) || 25);
+        const buffer = Math.max(0, Math.min(prepared, Number(form.walk_in_buffer) || 0));
+        const proposed = {
+          name: form.name.trim(),
+          description: form.description.trim(),
+          category: form.category,
+          price_inr: Math.max(1, Number(form.price_inr) || 0),
+          protein_grams: Math.max(0, Number(form.protein_grams) || 0),
+          calories: Math.max(0, Number(form.calories) || 0),
+          prep_time_mins: Math.max(1, Number(form.prep_time_mins) || 8),
+          prepared_qty: prepared,
+          walk_in_buffer: buffer,
+          clear_out_eligible: Boolean(form.clear_out_eligible),
+        };
+        const req = await submitPartnerChangeRequest({
+          stallId: stall.id,
+          vendorId,
+          entityType: 'MENU_ADD',
+          title: `Add new dish "${proposed.name}" (₹${proposed.price_inr})`,
+          currentSnapshot: {},
+          proposedPayload: proposed,
+        });
         setBundle((prev) => ({
           ...prev,
-          menuItems: [created, ...prev.menuItems],
+          changeRequests: [req, ...(prev.changeRequests || [])],
         }));
+        setInfoMsg(
+          `New dish "${proposed.name}" sent to Admin for approval before going live.`
+        );
       }
       setShowForm(false);
       setForm(EMPTY_FORM);
     } catch (err) {
-      setErrorMsg(err.message || 'Could not save menu item.');
+      setErrorMsg(err.message || 'Could not submit menu change request.');
     } finally {
       setSaving(false);
     }
@@ -94,34 +150,63 @@ export default function PartnerMenuPage() {
 
   const handleToggleAvailability = async (item) => {
     setErrorMsg('');
+    setInfoMsg('');
     try {
-      const updated = await updatePartnerMenuItem(item.id, { is_active: !item.is_active });
+      const nextActive = !item.is_active;
+      const req = await submitPartnerChangeRequest({
+        stallId: stall.id,
+        vendorId: partnerUser?.id || stall.vendor_id,
+        entityType: 'MENU_TOGGLE',
+        targetId: item.id,
+        title: `${nextActive ? 'Enable' : 'Pause'} dish "${item.name}"`,
+        currentSnapshot: { name: item.name, is_active: Boolean(item.is_active) },
+        proposedPayload: { is_active: nextActive },
+      });
       setBundle((prev) => ({
         ...prev,
-        menuItems: prev.menuItems.map((m) => (m.id === item.id ? { ...m, ...updated } : m)),
+        changeRequests: [req, ...(prev.changeRequests || [])],
       }));
+      setInfoMsg(
+        `Request to ${nextActive ? 'enable' : 'pause'} "${item.name}" sent to Admin for approval.`
+      );
     } catch (err) {
-      setErrorMsg(err.message || 'Could not update availability.');
+      setErrorMsg(err.message || 'Could not submit availability change.');
     }
   };
 
   const handleDelete = async (item) => {
-    if (!window.confirm(`Remove "${item.name}" from your menu?`)) return;
+    if (!window.confirm(`Send request to Admin to remove "${item.name}" from your live menu?`)) return;
     setErrorMsg('');
+    setInfoMsg('');
     try {
-      await deletePartnerMenuItem(item.id);
+      const req = await submitPartnerChangeRequest({
+        stallId: stall.id,
+        vendorId: partnerUser?.id || stall.vendor_id,
+        entityType: 'MENU_DELETE',
+        targetId: item.id,
+        title: `Remove dish "${item.name}"`,
+        currentSnapshot: { name: item.name, price_inr: item.price_inr },
+        proposedPayload: { delete: true, name: item.name },
+      });
       setBundle((prev) => ({
         ...prev,
-        menuItems: prev.menuItems.filter((m) => m.id !== item.id),
+        changeRequests: [req, ...(prev.changeRequests || [])],
       }));
+      setInfoMsg(`Removal request for "${item.name}" sent to Admin.`);
     } catch (err) {
-      setErrorMsg(err.message || 'Could not delete menu item.');
+      setErrorMsg(err.message || 'Could not submit removal request.');
     }
   };
 
   return (
     <>
       {errorMsg && <DataStateNotice type="error" title="Menu error" description={errorMsg} />}
+      {infoMsg && <DataStateNotice type="info" title="Sent for Admin approval" description={infoMsg} />}
+      <PendingChangesBanner
+        requests={bundle.changeRequests}
+        entityTypes={['MENU_ADD', 'MENU_EDIT', 'MENU_TOGGLE', 'MENU_DELETE']}
+        heading="Menu changes awaiting Admin approval"
+      />
 
       {/* Collapsible Add / Edit Dish Form */}
       {showForm && (
@@ -186,6 +271,37 @@ export default function PartnerMenuPage() {
                 className="input-stitch tabular-nums"
               />
             </div>
+            <div>
+              <label className="mb-1 block font-label text-label-md text-light-on-surface-variant">Calories (kcal)</label>
+              <input
+                type="number"
+                min={0}
+                value={form.calories}
+                onChange={(e) => setForm({ ...form, calories: e.target.value })}
+                placeholder="280"
+                className="input-stitch tabular-nums"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block font-label text-label-md text-light-on-surface-variant">Prep Time (mins)</label>
+              <input
+                type="number"
+                min={1}
+                value={form.prep_time_mins}
+                onChange={(e) => setForm({ ...form, prep_time_mins: e.target.value })}
+                placeholder="8"
+                className="input-stitch tabular-nums"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="mb-1 block font-label text-label-md text-light-on-surface-variant">Description</label>
+              <input
+                value={form.description}
+                onChange={(e) => setForm({ ...form, description: e.target.value })}
+                placeholder="Short ingredient summary"
+                className="input-stitch"
+              />
+            </div>
             {!form.id && (
               <>
                 <div>
@@ -224,7 +340,7 @@ export default function PartnerMenuPage() {
               disabled={saving}
               className="rounded-full bg-light-primary px-5 py-2.5 font-label text-label-lg text-light-on-primary hover:opacity-90 disabled:opacity-50"
             >
-              {saving ? 'Saving...' : form.id ? 'Update Dish' : 'Save Dish'}
+              {saving ? 'Submitting...' : form.id ? 'Request Dish Update' : 'Request Add Dish'}
             </button>
           </form>
         </section>
@@ -325,11 +441,12 @@ export default function PartnerMenuPage() {
                         setForm({
                           id: item.id,
                           name: item.name,
+                          description: item.description || '',
                           category: item.category || 'Sprouts & Salads',
                           price_inr: String(item.price_inr || ''),
                           protein_grams: String(item.protein_grams || ''),
                           calories: String(item.calories || ''),
-                          prep_time_mins: String(item.prep_time_mins || 8),
+                          prep_time_mins: String(item.prep_time_mins || item.prep_mins || 8),
                           prepared_qty: String(item.prepared_qty || 0),
                           walk_in_buffer: String(item.walk_in_buffer || 0),
                           clear_out_eligible: Boolean(item.clear_out_eligible),

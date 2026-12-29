@@ -83,21 +83,25 @@ ALTER TABLE orders
   ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT NOW();
 
 -- Widen orders status check constraint safely to support Partner & Admin workflows
+ALTER TABLE public.orders
+  DROP CONSTRAINT IF EXISTS orders_status_check;
+
 DO $$
 DECLARE
-  cname TEXT;
+  rec RECORD;
 BEGIN
-  SELECT conname INTO cname
-  FROM pg_constraint
-  WHERE conrelid = 'orders'::regclass
-    AND contype = 'c'
-    AND pg_get_constraintdef(oid) LIKE '%status%';
-  IF cname IS NOT NULL THEN
-    EXECUTE format('ALTER TABLE orders DROP CONSTRAINT %I', cname);
-  END IF;
+  FOR rec IN
+    SELECT conname
+    FROM pg_constraint
+    WHERE conrelid = 'public.orders'::regclass
+      AND contype = 'c'
+      AND pg_get_constraintdef(oid) ~* '\mstatus\M'
+  LOOP
+    EXECUTE format('ALTER TABLE public.orders DROP CONSTRAINT IF EXISTS %I', rec.conname);
+  END LOOP;
 END $$;
 
-ALTER TABLE orders
+ALTER TABLE public.orders
   ADD CONSTRAINT orders_status_check
   CHECK (status IN ('NEW', 'ACCEPTED', 'PREPPING', 'READY', 'PICKED_UP', 'COMPLETED', 'CANCELLED'));
 
@@ -471,6 +475,17 @@ BEGIN
   ALTER PUBLICATION supabase_realtime ADD TABLE partner_applications;
 EXCEPTION WHEN duplicate_object THEN NULL;
 END $$;
+
+-- Table & helper grants (RLS policies strictly restrict row access by role)
+GRANT USAGE ON SCHEMA public TO anon, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON partner_applications TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON hygiene_inspections TO authenticated;
+GRANT SELECT ON clear_out_offers TO anon, authenticated;
+GRANT INSERT, UPDATE, DELETE ON clear_out_offers TO authenticated;
+GRANT EXECUTE ON FUNCTION current_app_user_id() TO authenticated;
+GRANT EXECUTE ON FUNCTION is_admin() TO authenticated;
+GRANT EXECUTE ON FUNCTION is_approved_vendor() TO authenticated;
+GRANT EXECUTE ON FUNCTION get_my_access_profile() TO authenticated;
 
 -- Note: Create Admin accounts privately via Supabase Auth + SQL Editor:
 -- INSERT INTO users (auth_uid, email, full_name, role, partner_status)

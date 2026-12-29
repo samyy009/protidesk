@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useOutletContext } from 'react-router-dom';
-import { MapPin, Plus, X } from 'lucide-react';
+import { MapPin, Pencil, Plus, X } from 'lucide-react';
 import StallMap from '../../components/StallMap';
 import {
   DashboardLoading,
@@ -18,6 +18,7 @@ export default function AdminZonesPage() {
   const [errorMsg, setErrorMsg] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
   const [draft, setDraft] = useState({
+    id: null,
     name: '',
     center_lat: 12.9719,
     center_lng: 77.6412,
@@ -51,6 +52,7 @@ export default function AdminZonesPage() {
         type="button"
         onClick={() => {
           setDraft({
+            id: null,
             name: '',
             center_lat: 12.9719,
             center_lng: 77.6412,
@@ -168,9 +170,44 @@ export default function AdminZonesPage() {
                   <h2 className="truncate font-headline text-title-lg text-light-on-surface">
                     {z.name}
                   </h2>
-                  <span className={`shrink-0 rounded-full px-2 py-0.5 font-label text-label-sm ${densityTone}`}>
-                    {densityLabel}
-                  </span>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <span className={`rounded-full px-2 py-0.5 font-label text-label-sm ${densityTone}`}>
+                      {densityLabel}
+                    </span>
+                    <span
+                      role="button"
+                      tabIndex={0}
+                      aria-label={`Edit ${z.name}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setDraft({
+                          id: z.id,
+                          name: z.name,
+                          center_lat: Number(z.center_lat),
+                          center_lng: Number(z.center_lng),
+                          radius_meters: Number(z.radius_meters) || 500,
+                        });
+                        setModalOpen(true);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setDraft({
+                            id: z.id,
+                            name: z.name,
+                            center_lat: Number(z.center_lat),
+                            center_lng: Number(z.center_lng),
+                            radius_meters: Number(z.radius_meters) || 500,
+                          });
+                          setModalOpen(true);
+                        }
+                      }}
+                      className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface-variant hover:bg-fresh-tint hover:text-light-primary"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </span>
+                  </div>
                 </div>
                 <div className="flex flex-col gap-1 pt-1">
                   <p className="font-body text-body-md text-light-on-surface tabular-nums">
@@ -198,7 +235,7 @@ export default function AdminZonesPage() {
           >
             <div className="flex items-center justify-between">
               <h2 className="font-headline text-headline-md text-light-on-surface">
-                Add Service Zone
+                {draft.id ? 'Edit Service Zone' : 'Add Service Zone'}
               </h2>
               <button
                 type="button"

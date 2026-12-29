@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { QRCodeSVG } from 'qrcode.react';
 import {
@@ -56,6 +56,7 @@ import {
 import { distanceMeters, formatDistance } from '../../utils/geo';
 import { loadLocalState, saveLocalState } from '../../services/supabaseClient';
 import { LANGUAGES, useT } from '../../i18n/translations';
+import { getIstDateKey } from '../../services/dashboardService';
 
 const CATEGORY_ICONS = {
   Dumbbell,
@@ -98,6 +99,10 @@ export default function BuyerApp({
   const [showMap, setShowMap] = useState(false);
   const [selectedStallId, setSelectedStallId] = useState(focusStallId);
 
+  useEffect(() => {
+    setSelectedStallId(focusStallId);
+  }, [focusStallId]);
+
   const [locationMenuOpen, setLocationMenuOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [areaDraft, setAreaDraft] = useState('');
@@ -128,10 +133,21 @@ export default function BuyerApp({
     saveLocalState('protidesk_protein_goal_v1', goal);
   };
 
-  // Compute daily protein logged & savings vs. typical ₹45 delivery app fee
-  const totalOrdersCount = orders.filter((o) => o.status !== 'CANCELLED').length;
-  const estSavingsInr = totalOrdersCount * 45;
-  const streakDays = Math.min(7, Math.max(1, totalOrdersCount));
+  // Compute daily protein logged (IST today) & cumulative savings vs. ₹45 delivery fee
+  const validOrders = useMemo(
+    () => orders.filter((o) => o.status !== 'CANCELLED'),
+    [orders]
+  );
+  const todayIstKey = getIstDateKey();
+  const todayOrders = useMemo(
+    () => validOrders.filter((o) => getIstDateKey(o.createdAt) === todayIstKey),
+    [validOrders, todayIstKey]
+  );
+  const estSavingsInr = validOrders.length * 45;
+  const streakDays = useMemo(() => {
+    const distinctDays = new Set(validOrders.map((o) => getIstDateKey(o.createdAt)).filter(Boolean));
+    return Math.min(7, distinctDays.size);
+  }, [validOrders]);
   const loggedProteinGrams = useMemo(() => {
     const itemProteinMap = {};
     stalls.forEach((s) =>
@@ -140,16 +156,14 @@ export default function BuyerApp({
         itemProteinMap[i.name] = i.proteinGrams ?? 16;
       })
     );
-    return orders
-      .filter((o) => o.status !== 'CANCELLED')
-      .reduce(
-        (sum, o) =>
-          sum +
-          (itemProteinMap[o.itemId] ?? itemProteinMap[o.itemName] ?? 16) *
-            (o.qty || 1),
-        0
-      );
-  }, [orders, stalls]);
+    return todayOrders.reduce(
+      (sum, o) =>
+        sum +
+        (itemProteinMap[o.itemId] ?? itemProteinMap[o.itemName] ?? 16) *
+          (o.qty || 1),
+      0
+    );
+  }, [todayOrders, stalls]);
   const proteinPct = Math.min(
     100,
     Math.round((loggedProteinGrams / Math.max(1, proteinGoal)) * 100)

@@ -39,10 +39,12 @@ try {
   const auth = await server.ssrLoadModule('/src/services/authService.js');
   const offline = await server.ssrLoadModule('/src/services/offlineSync.js');
   const auto = await server.ssrLoadModule('/src/services/automationEngine.js');
+  const dash = await server.ssrLoadModule('/src/services/dashboardService.js');
   const sb = await server.ssrLoadModule('/src/services/supabaseClient.js');
   const rt = await server.ssrLoadModule('/src/services/realtimeService.js');
   const weather = await server.ssrLoadModule('/src/services/weatherService.js');
   const mock = await server.ssrLoadModule('/src/data/mockStalls.js');
+  const catalogMod = await server.ssrLoadModule('/src/data/foodCatalog.js');
 
   // 1. authService: SHA-256 local demo hashing, legacy login, unified PR #6 access exports
   for (const fn of [
@@ -115,7 +117,76 @@ try {
 
   const resetMsg = await auth.requestPasswordReset('rohan@protidesk.in');
   assert.match(resetMsg, /local demo mode/i);
-  console.log('✅ authService tests passed');
+
+  // Strong password policy checks for Admin & Food Partner
+  const weakShort = auth.evaluatePasswordStrength('Ab1!short', 'VENDOR', 'partner@protidesk.in');
+  assert.equal(weakShort.valid, false);
+  const weakCommon = auth.evaluatePasswordStrength('ProtiDesk@2026!', 'ADMIN', 'admin@protidesk.in');
+  assert.equal(weakCommon.valid, false);
+  const weakPrefix = auth.evaluatePasswordStrength('AdminUser@99881!', 'ADMIN', 'adminuser@protidesk.in');
+  assert.equal(weakPrefix.valid, false);
+  const strongOk = auth.evaluatePasswordStrength('K9$mV7#qL2!pX8@z', 'ADMIN', 'admin@protidesk.in');
+  assert.equal(strongOk.valid, true);
+  assert.equal(strongOk.label, 'Very Strong');
+
+  await assert.rejects(
+    () =>
+      auth.registerPartnerApplication({
+        fullName: 'Weak Partner',
+        businessName: 'Test Cart',
+        phone: '9876543211',
+        email: 'weakpartner@example.com',
+        password: 'weakpassword1',
+        area: 'HSR Layout',
+      }),
+    /too weak/i
+  );
+
+  // Verify hashless local record is rejected (no empty-secret bypass)
+  storedAccounts.push({
+    id: 'no-hash-1',
+    phone: '9000000088',
+    email: 'nohash@protidesk.in',
+    role: 'BUYER',
+  });
+  globalThis.localStorage.setItem(
+    'protidesk_buyer_accounts_v1',
+    JSON.stringify(storedAccounts)
+  );
+  await assert.rejects(
+    () => auth.loginAccount({ identifier: '9000000088', password: 'any-password' }),
+    /Incorrect password/
+  );
+
+  // dashboardService change-request, IST date helpers & transition guard checks
+  for (const fn of [
+    'submitPartnerChangeRequest',
+    'fetchPartnerChangeRequests',
+    'cancelPartnerChangeRequest',
+    'approvePartnerChangeRequest',
+    'rejectPartnerChangeRequest',
+    'rejectPartnerOrderAtomic',
+    'archiveAndResetMorningStock',
+    'quickPartnerGpsCheckin',
+    'publishSafeClearOutOffer',
+    'toggleSafeClearOutOffer',
+  ]) {
+    assert.equal(typeof dash[fn], 'function', `Missing dashboardService.${fn}`);
+  }
+  assert.ok(dash.CHANGE_REQUEST_LABELS.MENU_ADD);
+  assert.ok(dash.CHANGE_REQUEST_LABELS.STALL_LOCATION);
+  assert.equal(dash.getIstDateKey('2026-12-28T20:00:00.000Z'), '2026-12-29'); // 01:30 AM IST next day
+  const bounds = dash.getIstDayBoundsUtc('2026-12-29');
+  assert.equal(bounds.startIso, '2026-12-28T18:30:00.000Z');
+  assert.equal(bounds.endIso, '2026-12-29T18:29:59.999Z');
+  assert.equal(dash.validateOrderTransition('NEW', 'ACCEPTED'), true);
+  assert.equal(dash.validateOrderTransition('READY', 'NEW'), false);
+  assert.equal(dash.validateOrderTransition('CANCELLED', 'READY'), false);
+  assert.equal(dash.validateOrderTransition('PICKED_UP', 'CANCELLED'), false);
+  assert.equal(dash.detectCurrentSeason(new Date(2026, 6, 15)), 'MONSOON');
+  assert.equal(dash.detectCurrentSeason(new Date(2026, 11, 15)), 'WINTER');
+  assert.equal(dash.detectCurrentSeason(new Date(2026, 3, 15)), 'SUMMER');
+  console.log('✅ authService & change-request workflow tests passed');
 
   // 2. offlineSync: retry, mid-flush preservation (@Lz020316), & concurrency lock
   offline.clearOfflineQueue();
@@ -296,7 +367,25 @@ try {
   }
   console.log('✅ mockStalls referential & unique ID checks passed');
 
-  // 6. realtimeService & weatherService
+  // 6. realtimeService, stall alias resolver & weatherService
+  const uuidStalls = [
+    { id: '22222222-2222-4222-8222-222222222201', name: 'Raju', approvalStatus: 'ACTIVE' },
+    { id: '22222222-2222-4222-8222-222222222202', name: 'FreshBowl', approvalStatus: 'ACTIVE' },
+  ];
+  assert.equal(catalogMod.resolveStallById(uuidStalls, 'stall-2')?.id, uuidStalls[1].id);
+  assert.equal(catalogMod.resolveStallById(uuidStalls, 'stall-4')?.id, uuidStalls[1].id);
+  assert.equal(
+    catalogMod.resolveStallById(uuidStalls, '22222222-2222-4222-8222-222222222201')?.id,
+    uuidStalls[0].id
+  );
+  assert.equal(catalogMod.resolveStallById(uuidStalls, 'missing-id'), null);
+  assert.equal(catalogMod.getItemImage({ name: 'Whole-Wheat Egg Wrap' }), '/images/food_egg_wrap.jpg');
+  assert.equal(catalogMod.getItemImage({ name: 'Roasted Makhana & Chana' }), '/images/food_makhana_snack.jpg');
+
+  const topic1 = rt.createRealtimeTopic('protidesk-live-sync');
+  const topic2 = rt.createRealtimeTopic('protidesk-live-sync');
+  assert.notEqual(topic1, topic2, 'Realtime topics must stay unique across subscriptions');
+
   let rtStatus = null;
   const unsub = rt.subscribeToProtiDeskRealtime({
     onStatus: (s) => {

@@ -58,6 +58,12 @@ if (!url || !anonKey || url.includes('your-project-id')) {
 const supabase = createClient(url, anonKey);
 const publicChecks = ['zones', 'stalls', 'menu_items'];
 const rlsGuardedChecks = ['orders', 'routine_passes', 'v_next_day_prep_forecast'];
+const optionalMigrationTables = [
+  'partner_applications',
+  'hygiene_inspections',
+  'clear_out_offers',
+  'partner_change_requests',
+];
 
 let hasError = false;
 const startTotal = Date.now();
@@ -84,6 +90,30 @@ for (const target of rlsGuardedChecks) {
     const strictRlsBlocked =
       error.code === '42501' || /permission denied|row-level security/i.test(error.message || '');
     if (strictRlsBlocked) {
+      console.log(`🔒 ${target}: strict RLS active (anon blocked as intended, ${ms}ms)`);
+    } else {
+      hasError = true;
+      console.error(`❌ ${target}: ${error.message} (${ms}ms)`);
+    }
+  } else {
+    console.log(`✅ ${target}: OK (${data?.length ?? 0} rows, ${ms}ms)`);
+  }
+}
+
+for (const target of optionalMigrationTables) {
+  const t0 = Date.now();
+  const { data, error } = await supabase.from(target).select('id').limit(25);
+  const ms = Date.now() - t0;
+  if (error) {
+    const missingTable =
+      error.code === '42P01' ||
+      error.code === 'PGRST205' ||
+      /does not exist|could not find the table/i.test(error.message || '');
+    const strictRlsBlocked =
+      error.code === '42501' || /permission denied|row-level security/i.test(error.message || '');
+    if (missingTable) {
+      console.log(`ℹ️  ${target}: pending SQL migration (${ms}ms)`);
+    } else if (strictRlsBlocked) {
       console.log(`🔒 ${target}: strict RLS active (anon blocked as intended, ${ms}ms)`);
     } else {
       hasError = true;

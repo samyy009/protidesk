@@ -1,11 +1,15 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import { AlertTriangle, Ban, CheckCircle2, Package, RefreshCw } from 'lucide-react';
 import {
   DataStateNotice,
   EmptyStateCard,
 } from '../../components/dashboard/DataStateNotice';
-import { updatePartnerMenuItem } from '../../services/dashboardService';
+import {
+  archiveAndResetMorningStock,
+  updatePartnerMenuItem,
+} from '../../services/dashboardService';
+import { enqueueOfflineAction } from '../../services/offlineSync';
 
 function getStockStatus(qty) {
   if (qty <= 0) return 'Out of Stock';
@@ -14,29 +18,34 @@ function getStockStatus(qty) {
 }
 
 export default function PartnerInventoryPage() {
-  const { bundle, setBundle, setHeaderActions } = useOutletContext();
+  const { stall, bundle, setBundle, setHeaderActions, setOfflineQueueCount } = useOutletContext();
   const [filter, setFilter] = useState('ALL');
   const [busyId, setBusyId] = useState(null);
   const [errorMsg, setErrorMsg] = useState('');
 
-  const handleResetMorningStock = async () => {
-    if (!window.confirm('Reset daily remaining stock from prepared quantities (minus walk-in buffer)?')) return;
+  const menuItemsRef = useRef(bundle.menuItems);
+  menuItemsRef.current = bundle.menuItems;
+
+  const handleResetMorningStock = useCallback(async () => {
+    if (!window.confirm('Archive today\'s prepared/sold stats to seasonal logs and reset stock from prepared quantities (minus walk-in buffer)?')) return;
     setErrorMsg('');
     try {
-      const updates = await Promise.all(
-        bundle.menuItems.map((item) => {
-          const nextStock = Math.max(0, (item.prepared_qty || 0) - (item.walk_in_buffer || 0));
-          return updatePartnerMenuItem(item.id, { daily_stock: nextStock, sold_qty: 0 });
-        })
+      const { loggedCount, updates } = await archiveAndResetMorningStock(
+        stall.id,
+        menuItemsRef.current,
+        stall.rain_mode === 'PAUSED_RAIN' ? 'RAIN' : 'CLEAR'
       );
       setBundle((prev) => ({
         ...prev,
         menuItems: prev.menuItems.map((m) => updates.find((u) => u.id === m.id) || m),
       }));
+      if (loggedCount > 0) {
+        setErrorMsg('');
+      }
     } catch (err) {
-      setErrorMsg(err.message || 'Could not reset morning stock.');
+      setErrorMsg(err.message || 'Could not archive & reset morning stock.');
     }
-  };
+  }, [setBundle, stall.id, stall.rain_mode]);
 
   useEffect(() => {
     setHeaderActions?.(
@@ -50,7 +59,7 @@ export default function PartnerInventoryPage() {
       </button>
     );
     return () => setHeaderActions?.(null);
-  }, [bundle.menuItems, setHeaderActions]);
+  }, [handleResetMorningStock, setHeaderActions]);
 
   const counts = useMemo(() => {
     let inStock = 0;
@@ -73,15 +82,27 @@ export default function PartnerInventoryPage() {
   const handleAdjust = async (item, delta) => {
     setBusyId(item.id);
     setErrorMsg('');
+    const nextStock = Math.max(0, (item.daily_stock || 0) + delta);
+    setBundle((prev) => ({
+      ...prev,
+      menuItems: prev.menuItems.map((m) => (m.id === item.id ? { ...m, daily_stock: nextStock } : m)),
+    }));
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      const q = enqueueOfflineAction({ type: 'STOCK_UPDATE', itemId: item.id, nextStock });
+      setOfflineQueueCount?.(q.length);
+      setBusyId(null);
+      return;
+    }
     try {
-      const nextStock = Math.max(0, (item.daily_stock || 0) + delta);
       const updated = await updatePartnerMenuItem(item.id, { daily_stock: nextStock });
       setBundle((prev) => ({
         ...prev,
         menuItems: prev.menuItems.map((m) => (m.id === item.id ? { ...m, ...updated } : m)),
       }));
     } catch (err) {
-      setErrorMsg(err.message || 'Could not update stock quantity.');
+      const q = enqueueOfflineAction({ type: 'STOCK_UPDATE', itemId: item.id, nextStock });
+      setOfflineQueueCount?.(q.length);
+      setErrorMsg(`${err.message || 'Weak signal'} — queued locally for auto-sync.`);
     } finally {
       setBusyId(null);
     }
@@ -167,6 +188,7 @@ export default function PartnerInventoryPage() {
                 <tr>
                   <th className="px-gutter-md py-3">Item</th>
                   <th className="px-gutter-md py-3">Prepared</th>
+                  <th className="px-gutter-md py-3">Buffer</th>
                   <th className="px-gutter-md py-3">Sold</th>
                   <th className="px-gutter-md py-3">Remaining</th>
                   <th className="px-gutter-md py-3">Status</th>
@@ -187,6 +209,9 @@ export default function PartnerInventoryPage() {
                       </td>
                       <td className="px-gutter-md py-3.5 font-body text-body-md tabular-nums">
                         {item.prepared_qty || 0}
+                      </td>
+                      <td className="px-gutter-md py-3.5 font-body text-body-md text-light-on-surface-variant tabular-nums">
+                        {item.walk_in_buffer || 0}
                       </td>
                       <td className="px-gutter-md py-3.5 font-body text-body-md tabular-nums">
                         {item.sold_qty || 0}

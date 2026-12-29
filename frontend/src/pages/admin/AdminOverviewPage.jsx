@@ -4,6 +4,7 @@ import {
   ChevronRight,
   ClipboardCheck,
   Clock,
+  FileCheck2,
   IndianRupee,
   Recycle,
   ShieldCheck,
@@ -122,6 +123,14 @@ export default function AdminOverviewPage() {
         />
       )}
 
+      {data.partialErrors?.length > 0 && (
+        <DataStateNotice
+          type="error"
+          title="Some overview metrics could not load"
+          description={data.partialErrors.join(' · ')}
+        />
+      )}
+
       {/* 6 Summary KPI Cards */}
       <section aria-label="Key metrics" className="grid grid-cols-1 gap-gutter-md sm:grid-cols-2 lg:grid-cols-3">
         {kpis.map((card) => {
@@ -228,6 +237,24 @@ export default function AdminOverviewPage() {
                   </p>
                   <p className="font-body text-body-sm text-light-on-surface-variant">
                     Awaiting FSSAI &amp; stall review
+                  </p>
+                </div>
+              </div>
+              <ChevronRight className="h-[18px] w-[18px] shrink-0 text-light-on-surface-variant" />
+            </Link>
+
+            <Link
+              to="/admin/requests"
+              className="flex items-center justify-between gap-gutter-sm rounded-md bg-light-surface-container-low p-3 transition-colors duration-state-change hover:bg-fresh-tint/50"
+            >
+              <div className="flex min-w-0 items-center gap-gutter-sm">
+                <FileCheck2 className="h-5 w-5 shrink-0 text-light-secondary" />
+                <div className="min-w-0">
+                  <p className="truncate font-label text-label-lg text-light-on-surface tabular-nums">
+                    {m.pendingChangeRequests || 0} partner change requests
+                  </p>
+                  <p className="font-body text-body-sm text-light-on-surface-variant">
+                    Menu, pricing, UPI &amp; location edits
                   </p>
                 </div>
               </div>

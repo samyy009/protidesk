@@ -22,10 +22,10 @@ export default function MyOrdersDrawer({
   if (!isOpen) return null;
 
   const activeOrders = orders.filter(
-    (o) => o.status !== 'PICKED_UP' && o.status !== 'CANCELLED'
+    (o) => !['PICKED_UP', 'COMPLETED', 'CANCELLED'].includes(String(o.status).toUpperCase())
   );
-  const pastOrders = orders.filter(
-    (o) => o.status === 'PICKED_UP' || o.status === 'CANCELLED'
+  const pastOrders = orders.filter((o) =>
+    ['PICKED_UP', 'COMPLETED', 'CANCELLED'].includes(String(o.status).toUpperCase())
   );
 
   return (
@@ -132,7 +132,13 @@ export default function MyOrdersDrawer({
                         }
                       >
                         <Clock className="h-3.5 w-3.5" />
-                        {order.status === 'READY' ? 'Ready' : 'Prepping'}
+                        {order.status === 'READY'
+                          ? 'Ready'
+                          : order.status === 'ACCEPTED'
+                          ? 'Accepted'
+                          : order.status === 'NEW'
+                          ? 'New'
+                          : 'Prepping'}
                       </span>
                     </div>
 

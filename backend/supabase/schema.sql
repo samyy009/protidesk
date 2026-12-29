@@ -250,22 +250,50 @@ AS $$
   );
 $$;
 
--- Auto-create Buyer profile when a user signs up via Supabase Auth
+-- Auto-create Buyer profile (+ PENDING partner application if signup metadata includes business_name)
 CREATE OR REPLACE FUNCTION public.handle_new_auth_user()
 RETURNS TRIGGER
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = ''
 AS $$
+DECLARE
+  v_user_id UUID;
+  v_full_name TEXT;
+  v_phone TEXT;
+  v_business_name TEXT;
 BEGIN
-  INSERT INTO public.users (auth_uid, email, full_name, role)
+  v_full_name := COALESCE(NULLIF(TRIM(NEW.raw_user_meta_data->>'full_name'), ''), split_part(COALESCE(NEW.email, 'user'), '@', 1));
+  v_phone := NULLIF(TRIM(COALESCE(NEW.raw_user_meta_data->>'phone', '')), '');
+
+  INSERT INTO public.users (auth_uid, email, full_name, phone, role)
   VALUES (
     NEW.id,
     NEW.email,
-    COALESCE(NEW.raw_user_meta_data->>'full_name', split_part(COALESCE(NEW.email, 'user'), '@', 1)),
+    v_full_name,
+    CASE WHEN v_phone IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.users u WHERE u.phone = v_phone) THEN v_phone ELSE NULL END,
     'BUYER'
   )
-  ON CONFLICT (auth_uid) DO NOTHING;
+  ON CONFLICT (auth_uid) DO UPDATE SET email = COALESCE(public.users.email, EXCLUDED.email)
+  RETURNING id INTO v_user_id;
+
+  v_business_name := NULLIF(TRIM(COALESCE(NEW.raw_user_meta_data->>'business_name', '')), '');
+  IF v_business_name IS NOT NULL AND v_user_id IS NOT NULL AND to_regclass('public.partner_applications') IS NOT NULL THEN
+    INSERT INTO public.partner_applications (
+      user_id, owner_name, business_name, phone, email, location_text, fssai_number, fssai_status, status
+    )
+    SELECT
+      v_user_id,
+      v_full_name,
+      v_business_name,
+      COALESCE(v_phone, 'Not provided'),
+      NEW.email,
+      COALESCE(NULLIF(TRIM(NEW.raw_user_meta_data->>'area'), ''), 'Pending Zone'),
+      NULLIF(TRIM(COALESCE(NEW.raw_user_meta_data->>'fssai_number', '')), ''),
+      'DOC_PENDING',
+      'PENDING'
+    WHERE NOT EXISTS (SELECT 1 FROM public.partner_applications pa WHERE pa.user_id = v_user_id);
+  END IF;
   RETURN NEW;
 END;
 $$;
@@ -406,12 +434,17 @@ BEGIN
   IF NOT (
     (SELECT public.is_admin())
     OR EXISTS (
-      SELECT 1 FROM public.stalls s
-      WHERE s.id = target_stall_id AND s.vendor_id = (SELECT public.current_app_user_id())
+      SELECT 1 FROM public.users u
+      JOIN public.stalls s ON s.vendor_id = u.id
+      WHERE s.id = target_stall_id
+        AND u.auth_uid = (SELECT auth.uid())
+        AND u.role = 'VENDOR'
     )
   ) THEN
     RAISE EXCEPTION 'Unauthorized: only the stall owner or admin can pause for rain';
   END IF;
+
+  PERFORM set_config('protidesk.internal_rpc', 'on', TRUE);
 
   UPDATE public.stalls
   SET rain_mode = 'PAUSED_RAIN',
@@ -624,6 +657,8 @@ BEGIN
   IF v_order.status IN ('PICKED_UP', 'COMPLETED') THEN
     RAISE EXCEPTION 'ALREADY_PICKED_UP: Completed pickup cannot be cancelled';
   END IF;
+
+  PERFORM set_config('protidesk.internal_rpc', 'on', TRUE);
 
   UPDATE public.orders
   SET status = 'CANCELLED'
@@ -934,5 +969,15 @@ GRANT EXECUTE ON FUNCTION public.cancel_order_and_restore_stock(UUID) TO authent
 
 REVOKE EXECUTE ON FUNCTION public.buyer_ping(UUID, BOOLEAN) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.buyer_ping(UUID, BOOLEAN) TO authenticated;
+
+REVOKE EXECUTE ON FUNCTION public.handle_new_auth_user() FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.guard_user_role() FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.guard_stall_approval() FROM PUBLIC, anon, authenticated;
+
+REVOKE EXECUTE ON FUNCTION public.current_app_user_id() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.current_app_user_id() TO anon, authenticated;
+
+REVOKE EXECUTE ON FUNCTION public.is_admin() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.is_admin() TO anon, authenticated;
 
 GRANT EXECUTE ON FUNCTION public.get_nearby_stalls(DOUBLE PRECISION, DOUBLE PRECISION, INTEGER) TO anon, authenticated;

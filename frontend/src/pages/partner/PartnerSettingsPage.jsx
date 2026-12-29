@@ -1,12 +1,18 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import { AlertOctagon, CloudRain, QrCode, Store } from 'lucide-react';
 import QrStandeeModal from '../../components/QrStandeeModal';
+import PendingChangesBanner from '../../components/dashboard/PendingChangesBanner';
+import StrongPasswordCard from '../../components/dashboard/StrongPasswordCard';
 import { DataStateNotice } from '../../components/dashboard/DataStateNotice';
-import { updatePartnerStall } from '../../services/dashboardService';
+import {
+  submitPartnerChangeRequest,
+  updatePartnerStall,
+} from '../../services/dashboardService';
+import { triggerRainRolloverRPC } from '../../services/supabaseClient';
 
 export default function PartnerSettingsPage() {
-  const { stall, setStall } = useOutletContext();
+  const { partnerUser, stall, setStall, bundle, setBundle } = useOutletContext();
   const [upiId, setUpiId] = useState(stall.upi_id || '');
   const [slotCapacity, setSlotCapacity] = useState(String(stall.slot_capacity || 15));
   const [saving, setSaving] = useState(false);
@@ -14,20 +20,41 @@ export default function PartnerSettingsPage() {
   const [msg, setMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
 
+  useEffect(() => {
+    setUpiId(stall.upi_id || '');
+    setSlotCapacity(String(stall.slot_capacity || 15));
+  }, [stall.id, stall.upi_id, stall.slot_capacity]);
+
   const handleSave = async (e) => {
     e.preventDefault();
     setSaving(true);
     setMsg('');
     setErrorMsg('');
     try {
-      const updated = await updatePartnerStall(stall.id, {
-        upi_id: upiId.trim(),
-        slot_capacity: Math.max(1, Math.min(100, Number(slotCapacity) || 15)),
+      const nextUpi = upiId.trim();
+      const nextCap = Math.max(1, Math.min(100, Number(slotCapacity) || 15));
+      const req = await submitPartnerChangeRequest({
+        stallId: stall.id,
+        vendorId: partnerUser?.id || stall.vendor_id,
+        entityType: 'STALL_PROFILE',
+        targetId: stall.id,
+        title: `Update UPI (${nextUpi || 'unchanged'}) & Slot Capacity (${nextCap})`,
+        currentSnapshot: {
+          upi_id: stall.upi_id || '',
+          slot_capacity: stall.slot_capacity || 15,
+        },
+        proposedPayload: {
+          upi_id: nextUpi,
+          slot_capacity: nextCap,
+        },
       });
-      setStall(updated);
-      setMsg('Stall payment and slot settings saved.');
+      setBundle((prev) => ({
+        ...prev,
+        changeRequests: [req, ...(prev.changeRequests || [])],
+      }));
+      setMsg('UPI & slot capacity update sent to Admin. Changes take effect once approved.');
     } catch (err) {
-      setErrorMsg(err.message || 'Could not update settings.');
+      setErrorMsg(err.message || 'Could not submit settings change request.');
     } finally {
       setSaving(false);
     }
@@ -37,9 +64,27 @@ export default function PartnerSettingsPage() {
     setErrorMsg('');
     setMsg('');
     try {
+      if (mode === 'PAUSED_RAIN') {
+        const res = await triggerRainRolloverRPC(stall.id);
+        setStall((prev) => ({
+          ...prev,
+          rain_mode: 'PAUSED_RAIN',
+          is_open: false,
+          last_checkin_at: new Date().toISOString(),
+        }));
+        const extended = res?.passes_extended ?? 0;
+        const already = Boolean(res?.already_rolled_over_today);
+        setMsg(
+          already
+            ? 'Stall paused for rain. Active routine passes were already rolled over +1 day today.'
+            : `Stall paused for rain. ${extended} active routine pass(es) automatically rolled over +1 day.`
+        );
+        return;
+      }
+
       const updated = await updatePartnerStall(stall.id, {
         rain_mode: mode,
-        is_open: mode !== 'PAUSED_RAIN',
+        is_open: true,
         last_checkin_at: new Date().toISOString(),
       });
       setStall(updated);
@@ -66,7 +111,12 @@ export default function PartnerSettingsPage() {
   return (
     <>
       {errorMsg && <DataStateNotice type="error" title="Update failed" description={errorMsg} />}
-      {msg && <DataStateNotice type="info" title="Updated" description={msg} />}
+      {msg && <DataStateNotice type="info" title="Submitted / Updated" description={msg} />}
+      <PendingChangesBanner
+        requests={bundle?.changeRequests}
+        entityTypes={['STALL_PROFILE']}
+        heading="Stall profile & UPI changes awaiting Admin approval"
+      />
 
       <div className="grid grid-cols-1 gap-gutter-lg lg:grid-cols-2">
         {/* Stall Profile & UPI */}
@@ -112,7 +162,7 @@ export default function PartnerSettingsPage() {
             </div>
             <div className="flex flex-wrap items-center gap-2 pt-1">
               <button type="submit" disabled={saving} className="btn-stitch-primary">
-                {saving ? 'Saving...' : 'Save Settings'}
+                {saving ? 'Submitting...' : 'Request Settings Change'}
               </button>
               <button
                 type="button"
@@ -179,6 +229,10 @@ export default function PartnerSettingsPage() {
             </button>
           </div>
         </section>
+
+        <div className="lg:col-span-2">
+          <StrongPasswordCard role="VENDOR" email={partnerUser?.email || ''} />
+        </div>
       </div>
 
       {showQr && (
@@ -188,6 +242,7 @@ export default function PartnerSettingsPage() {
             name: stall.name,
             landmark: stall.landmark || '',
             upiId: stall.upi_id || '',
+            verifiedClean: Boolean(stall.verified_clean),
             category: stall.category === 'POPUP_BOWLS' ? 'popup' : 'budget',
           }}
           onClose={() => setShowQr(false)}

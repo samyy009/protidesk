@@ -14,6 +14,21 @@ const supabaseDir = path.join(repoRoot, 'backend', 'supabase');
 const schemaPath = path.join(supabaseDir, 'schema.sql');
 const migrationPath = path.join(supabaseDir, 'migrations', '002_indexes_and_atomic_orders.sql');
 const dashboardMigrationPath = path.join(supabaseDir, 'migrations', 'admin_partner_dashboards.sql');
+const approvalMigrationPath = path.join(
+  supabaseDir,
+  'migrations',
+  '003_partner_change_requests_and_strong_auth.sql'
+);
+const hardeningMigrationPath = path.join(
+  supabaseDir,
+  'migrations',
+  '005_security_guards_and_rls_hardening.sql'
+);
+const safeOpsMigrationPath = path.join(
+  supabaseDir,
+  'migrations',
+  '006_instant_safe_ops_rpc.sql'
+);
 const automationsPath = path.join(supabaseDir, 'migrations', 'automations.sql');
 
 if (!fs.existsSync(schemaPath)) {
@@ -67,6 +82,9 @@ if (missing.length > 0) {
 for (const [name, p] of [
   ['backend/supabase/migrations/002_indexes_and_atomic_orders.sql', migrationPath],
   ['backend/supabase/migrations/admin_partner_dashboards.sql', dashboardMigrationPath],
+  ['backend/supabase/migrations/003_partner_change_requests_and_strong_auth.sql', approvalMigrationPath],
+  ['backend/supabase/migrations/005_security_guards_and_rls_hardening.sql', hardeningMigrationPath],
+  ['backend/supabase/migrations/006_instant_safe_ops_rpc.sql', safeOpsMigrationPath],
   ['backend/supabase/migrations/automations.sql', automationsPath],
 ]) {
   if (!fs.existsSync(p)) {
@@ -91,7 +109,62 @@ if (missingAuto.length > 0) {
   process.exit(1);
 }
 
+const approvalSql = fs.readFileSync(approvalMigrationPath, 'utf8');
+const approvalChecks = [
+  { label: 'table public.partner_change_requests', regex: /CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+public\.partner_change_requests/i },
+  { label: 'trigger guard_partner_stall_direct_update', regex: /CREATE\s+TRIGGER\s+guard_partner_stall_direct_update/i },
+  { label: 'trigger guard_partner_menu_direct_write', regex: /CREATE\s+TRIGGER\s+guard_partner_menu_direct_write/i },
+  { label: 'RPC approve_partner_change_request', regex: /CREATE\s+OR\s+REPLACE\s+FUNCTION\s+public\.approve_partner_change_request/i },
+  { label: 'RPC reject_partner_change_request', regex: /CREATE\s+OR\s+REPLACE\s+FUNCTION\s+public\.reject_partner_change_request/i },
+  { label: 'RPC approve_partner_application_and_link_stall', regex: /CREATE\s+OR\s+REPLACE\s+FUNCTION\s+public\.approve_partner_application_and_link_stall/i },
+];
+const missingApproval = approvalChecks.filter((rule) => !rule.regex.test(approvalSql));
+if (missingApproval.length > 0) {
+  console.error('❌ backend/supabase/migrations/003_partner_change_requests_and_strong_auth.sql failed integrity check:');
+  for (const m of missingApproval) {
+    console.error(`   - Missing ${m.label}`);
+  }
+  process.exit(1);
+}
+
+const hardeningSql = fs.readFileSync(hardeningMigrationPath, 'utf8');
+const hardeningChecks = [
+  { label: 'trigger guard_order_update', regex: /CREATE\s+TRIGGER\s+guard_order_update\b/i },
+  { label: 'clear_out_active guard in stall trigger', regex: /clear_out_active\s+IS\s+DISTINCT\s+FROM/i },
+  { label: 'WITH CHECK on orders_buyer_or_vendor_update', regex: /CREATE\s+POLICY\s+"orders_buyer_or_vendor_update"[\s\S]*?WITH\s+CHECK/i },
+  { label: 'FK index idx_partner_apps_reviewed_by', regex: /idx_partner_apps_reviewed_by/i },
+  { label: 'FK index idx_clear_out_menu_item_id', regex: /idx_clear_out_menu_item_id/i },
+  { label: 'INVALID_DISCOUNT check', regex: /INVALID_DISCOUNT/i },
+  { label: 'INVALID_COORDS check', regex: /INVALID_COORDS/i },
+  { label: 'REVOKE guard_order_update execute', regex: /REVOKE\s+EXECUTE\s+ON\s+FUNCTION\s+public\.guard_order_update/i },
+];
+const missingHardening = hardeningChecks.filter((rule) => !rule.regex.test(hardeningSql));
+if (missingHardening.length > 0) {
+  console.error('❌ backend/supabase/migrations/005_security_guards_and_rls_hardening.sql failed integrity check:');
+  for (const m of missingHardening) {
+    console.error(`   - Missing ${m.label}`);
+  }
+  process.exit(1);
+}
+
+const safeOpsSql = fs.readFileSync(safeOpsMigrationPath, 'utf8');
+const safeOpsChecks = [
+  { label: 'RPC partner_quick_gps_checkin', regex: /CREATE\s+OR\s+REPLACE\s+FUNCTION\s+public\.partner_quick_gps_checkin/i },
+  { label: '150m GPS cap', regex: /v_dist\s*>\s*150/ },
+  { label: 'RPC partner_publish_safe_clear_out', regex: /CREATE\s+OR\s+REPLACE\s+FUNCTION\s+public\.partner_publish_safe_clear_out/i },
+  { label: '15%-30% Clear-Out cap', regex: /v_pct\s*<\s*15\s+OR\s+v_pct\s*>\s*30/i },
+  { label: 'RPC partner_toggle_safe_clear_out', regex: /CREATE\s+OR\s+REPLACE\s+FUNCTION\s+public\.partner_toggle_safe_clear_out/i },
+];
+const missingSafeOps = safeOpsChecks.filter((rule) => !rule.regex.test(safeOpsSql));
+if (missingSafeOps.length > 0) {
+  console.error('❌ backend/supabase/migrations/006_instant_safe_ops_rpc.sql failed integrity check:');
+  for (const m of missingSafeOps) {
+    console.error(`   - Missing ${m.label}`);
+  }
+  process.exit(1);
+}
+
 const lineCount = schemaSql.split(/\r?\n/).length;
 console.log(
-  `✅ Schema integrity OK: backend/supabase/schema.sql (${lineCount} lines, 7 tables, strict triggers, FK/RLS indexes, 5 RPCs, Realtime) + Migration 002 + admin_partner_dashboards.sql + automations.sql verified.`
+  `✅ Schema integrity OK: backend/supabase/schema.sql (${lineCount} lines, 7 tables, strict triggers, FK/RLS indexes, 5 RPCs, Realtime) + Migrations 002/003/005/006 + admin_partner_dashboards.sql + automations.sql verified.`
 );

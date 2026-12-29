@@ -17,6 +17,8 @@ frontend/.env.*.local
 backend/.env
 backend/.env.local
 backend/.env.*.local
+.credentials.local
+*.credentials.local
 
 # OS & logs
 .DS_Store

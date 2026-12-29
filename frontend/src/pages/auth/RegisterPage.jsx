@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import StitchBrandMark from '../../components/StitchBrandMark';
 import {
+  evaluatePasswordStrength,
   registerBuyerAccount,
   registerPartnerApplication,
 } from '../../services/authService';
@@ -65,7 +66,13 @@ export default function RegisterPage({ onAuthSuccess, onSaveArea }) {
       setErrorMsg('Please enter a valid email address for Partner Hub login.');
       return;
     }
-    if (password.length < 8) {
+    if (isPartner) {
+      const strength = evaluatePasswordStrength(password, 'VENDOR', email);
+      if (!strength.valid) {
+        setErrorMsg(`Strong Food Partner password required: ${strength.errors.join(' ')}`);
+        return;
+      }
+    } else if (password.length < 8) {
       setErrorMsg('Password must be at least 8 characters long.');
       return;
     }
@@ -394,7 +401,7 @@ export default function RegisterPage({ onAuthSuccess, onSaveArea }) {
                 htmlFor="reg-password"
                 className="mb-1.5 block font-label text-label-md text-light-on-surface"
               >
-                Password
+                Password {isPartner ? '(min 12 strong chars)' : ''}
               </label>
               <div className="relative">
                 <input
@@ -402,10 +409,10 @@ export default function RegisterPage({ onAuthSuccess, onSaveArea }) {
                   type={showPassword ? 'text' : 'password'}
                   autoComplete="new-password"
                   required
-                  minLength={8}
+                  minLength={isPartner ? 12 : 8}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Minimum 8 characters"
+                  placeholder={isPartner ? 'Min 12 chars (A-Z, a-z, 0-9, !@#)' : 'Minimum 8 characters'}
                   className="input-stitch pr-11"
                 />
                 <button
@@ -422,6 +429,21 @@ export default function RegisterPage({ onAuthSuccess, onSaveArea }) {
                   )}
                 </button>
               </div>
+              {isPartner && password && (
+                (() => {
+                  const s = evaluatePasswordStrength(password, 'VENDOR', email);
+                  return (
+                    <p
+                      className={`mt-1 font-body text-body-sm ${
+                        s.valid ? 'text-light-primary' : 'text-light-secondary'
+                      }`}
+                    >
+                      Strength: <strong>{s.label}</strong>
+                      {!s.valid && s.errors[0] ? ` · ${s.errors[0]}` : ' · Strong partner password ready'}
+                    </p>
+                  );
+                })()
+              )}
             </div>
 
             {/* Confirm password */}
