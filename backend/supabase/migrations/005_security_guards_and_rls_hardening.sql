@@ -4,14 +4,77 @@
 -- Idempotent & safe to re-run in Supabase Dashboard -> SQL Editor.
 
 -- =========================================================================
--- 1. Missing Foreign-Key Indexes (RLS & Join Performance)
+-- 1. Ensure expected columns & missing foreign-key indexes exist
 -- =========================================================================
+ALTER TABLE public.users ADD COLUMN IF NOT EXISTS partner_status TEXT DEFAULT 'PENDING';
+ALTER TABLE public.users ADD COLUMN IF NOT EXISTS is_suspended BOOLEAN DEFAULT FALSE;
+ALTER TABLE public.stalls ADD COLUMN IF NOT EXISTS last_rollover_on DATE;
+ALTER TABLE public.stalls ADD COLUMN IF NOT EXISTS hygiene_score INTEGER DEFAULT 0;
+ALTER TABLE public.stalls ADD COLUMN IF NOT EXISTS rejected_reason TEXT;
+ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT NOW();
+
 CREATE INDEX IF NOT EXISTS idx_partner_apps_reviewed_by
   ON public.partner_applications (reviewed_by);
 CREATE INDEX IF NOT EXISTS idx_partner_apps_zone_id
   ON public.partner_applications (zone_id);
 CREATE INDEX IF NOT EXISTS idx_clear_out_menu_item_id
   ON public.clear_out_offers (menu_item_id);
+
+-- Ensure Migration 002 guard triggers exist even on older databases
+CREATE OR REPLACE FUNCTION public.guard_user_role()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SET search_path = ''
+AS $$
+BEGIN
+  IF current_user IN ('anon', 'authenticated') AND NOT (SELECT public.is_admin()) THEN
+    IF TG_OP = 'INSERT' THEN
+      NEW.role := 'BUYER';
+      NEW.partner_status := 'PENDING';
+      NEW.is_suspended := FALSE;
+    ELSE
+      NEW.role := OLD.role;
+      NEW.partner_status := OLD.partner_status;
+      NEW.is_suspended := OLD.is_suspended;
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS guard_user_role ON public.users;
+CREATE TRIGGER guard_user_role
+  BEFORE INSERT OR UPDATE ON public.users
+  FOR EACH ROW EXECUTE FUNCTION public.guard_user_role();
+
+CREATE OR REPLACE FUNCTION public.guard_stall_approval()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SET search_path = ''
+AS $$
+BEGIN
+  IF current_user IN ('anon', 'authenticated') AND NOT (SELECT public.is_admin()) THEN
+    IF TG_OP = 'INSERT' THEN
+      NEW.approval_status := 'PENDING';
+      NEW.verified_clean := FALSE;
+      NEW.hygiene_fssai_verified := FALSE;
+      NEW.hygiene_score := 0;
+    ELSE
+      NEW.approval_status := OLD.approval_status;
+      NEW.verified_clean := OLD.verified_clean;
+      NEW.hygiene_fssai_verified := OLD.hygiene_fssai_verified;
+      NEW.hygiene_score := OLD.hygiene_score;
+      NEW.vendor_id := OLD.vendor_id;
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS guard_stall_approval ON public.stalls;
+CREATE TRIGGER guard_stall_approval
+  BEFORE INSERT OR UPDATE ON public.stalls
+  FOR EACH ROW EXECUTE FUNCTION public.guard_stall_approval();
 
 -- =========================================================================
 -- 2. Harden handle_new_auth_user() so email-confirmed Food Partners always
@@ -1011,7 +1074,13 @@ REVOKE EXECUTE ON FUNCTION public.guard_user_role() FROM PUBLIC, anon, authentic
 REVOKE EXECUTE ON FUNCTION public.guard_stall_approval() FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public.guard_order_update() FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public.guard_partner_stall_direct_update() FROM PUBLIC, anon, authenticated;
-REVOKE EXECUTE ON FUNCTION public.guard_partner_menu_direct_write() FROM PUBLIC, anon, authenticated;
+
+DO $$
+BEGIN
+  IF to_regprocedure('public.guard_partner_menu_direct_write()') IS NOT NULL THEN
+    REVOKE EXECUTE ON FUNCTION public.guard_partner_menu_direct_write() FROM PUBLIC, anon, authenticated;
+  END IF;
+END $$;
 
 REVOKE EXECUTE ON FUNCTION public.current_app_user_id() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.current_app_user_id() TO anon, authenticated;
