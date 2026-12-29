@@ -167,6 +167,9 @@ try {
     'rejectPartnerChangeRequest',
     'rejectPartnerOrderAtomic',
     'archiveAndResetMorningStock',
+    'quickPartnerGpsCheckin',
+    'publishSafeClearOutOffer',
+    'toggleSafeClearOutOffer',
   ]) {
     assert.equal(typeof dash[fn], 'function', `Missing dashboardService.${fn}`);
   }

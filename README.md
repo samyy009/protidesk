@@ -68,6 +68,7 @@ node ../scripts/test-backend.mjs
    - Run `node scripts/provision-auth-accounts.mjs` locally (writes strong >=18-char passwords to gitignored `.credentials.local`), OR create your Admin & Partner users manually in Supabase Dashboard → **Authentication → Users**
    - [`backend/supabase/migrations/004_promote_starter_admin_and_partner.sql`](backend/supabase/migrations/004_promote_starter_admin_and_partner.sql)
    - [`backend/supabase/migrations/005_security_guards_and_rls_hardening.sql`](backend/supabase/migrations/005_security_guards_and_rls_hardening.sql) (order transition/column guards, `clear_out_active` lock, RPC bounds validation, cached InitPlan RLS, email-confirmed partner signup trigger)
+   - [`backend/supabase/migrations/006_instant_safe_ops_rpc.sql`](backend/supabase/migrations/006_instant_safe_ops_rpc.sql) (instant safe daily ops for approved partners: Clear-Out deals 15%–30% off & morning GPS check-ins ≤150m; larger moves/discounts stay Admin-approved)
    - [`backend/supabase/migrations/automations.sql`](backend/supabase/migrations/automations.sql) (for `v_next_day_prep_forecast` and Dead-Man's Switch SQL helpers)
 4. *(Optional)* Run [`backend/supabase/seed.sql`](backend/supabase/seed.sql) to preload 3 sample stalls and 1 zone into PostgreSQL for multi-phone testing.
 5. *(Only for open multi-phone pilot testing without Auth login)* Run [`backend/supabase/dev_demo_rls.sql`](backend/supabase/dev_demo_rls.sql), and re-run `schema.sql` before public production launch.

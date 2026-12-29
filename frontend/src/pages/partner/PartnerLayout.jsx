@@ -58,7 +58,7 @@ const ROUTE_META = {
   },
   '/partner/clear-out': {
     title: 'Clear-Out Offers',
-    subtitle: 'Propose surplus discounts before closing (Admin approves before going live)',
+    subtitle: 'Instant 15–30% surplus discounts; larger discounts require Admin approval',
   },
   '/partner/requests': {
     title: 'Change Requests',

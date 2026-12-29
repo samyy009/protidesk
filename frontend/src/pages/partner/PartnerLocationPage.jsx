@@ -5,6 +5,7 @@ import StallMap from '../../components/StallMap';
 import PendingChangesBanner from '../../components/dashboard/PendingChangesBanner';
 import { DataStateNotice } from '../../components/dashboard/DataStateNotice';
 import {
+  quickPartnerGpsCheckin,
   submitPartnerChangeRequest,
   updatePartnerStall,
 } from '../../services/dashboardService';
@@ -83,12 +84,29 @@ export default function PartnerLocationPage() {
         const lat = Number(pos.coords.latitude.toFixed(5));
         const lng = Number(pos.coords.longitude.toFixed(5));
         try {
+          const quickRes = await quickPartnerGpsCheckin({ stallId: stall.id, lat, lng });
+          if (quickRes?.applied) {
+            setStall((prev) => ({
+              ...prev,
+              lat,
+              lng,
+              last_checkin_at: new Date().toISOString(),
+            }));
+            setMsg(
+              `Live GPS pin updated immediately (${quickRes.distance_meters ?? 0} m from previous spot).`
+            );
+            return;
+          }
+
+          const distNote = Number.isFinite(quickRes?.distance_meters)
+            ? ` (${quickRes.distance_meters} m move > 150 m limit)`
+            : '';
           const req = await submitPartnerChangeRequest({
             stallId: stall.id,
             vendorId: partnerUser?.id || stall.vendor_id,
             entityType: 'STALL_LOCATION',
             targetId: stall.id,
-            title: `Update live GPS pin (${lat.toFixed(4)}° N, ${lng.toFixed(4)}° E)`,
+            title: `Update live GPS pin (${lat.toFixed(4)}° N, ${lng.toFixed(4)}° E)${distNote}`,
             currentSnapshot: {
               lat: Number(stall.lat) || 12.9719,
               lng: Number(stall.lng) || 77.6412,
@@ -100,10 +118,12 @@ export default function PartnerLocationPage() {
             changeRequests: [req, ...(prev.changeRequests || [])],
           }));
           setMsg(
-            `GPS relocation request (${lat}° N, ${lng}° E) sent to Admin. Map pin updates once Admin approves.`
+            quickRes?.missingRpc
+              ? `GPS relocation request (${lat}° N, ${lng}° E) sent to Admin (run Migration 006 for instant ≤150m check-ins).`
+              : `Move is ${quickRes?.distance_meters ?? '>150'} m from your pin (>150 m instant limit) — sent to Admin for approval.`
           );
         } catch (err) {
-          setErrorMsg(err.message || 'Could not submit GPS update request.');
+          setErrorMsg(err.message || 'Could not update or submit GPS pin.');
         }
       },
       () => {

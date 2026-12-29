@@ -24,6 +24,11 @@ const hardeningMigrationPath = path.join(
   'migrations',
   '005_security_guards_and_rls_hardening.sql'
 );
+const safeOpsMigrationPath = path.join(
+  supabaseDir,
+  'migrations',
+  '006_instant_safe_ops_rpc.sql'
+);
 const automationsPath = path.join(supabaseDir, 'migrations', 'automations.sql');
 
 if (!fs.existsSync(schemaPath)) {
@@ -79,6 +84,7 @@ for (const [name, p] of [
   ['backend/supabase/migrations/admin_partner_dashboards.sql', dashboardMigrationPath],
   ['backend/supabase/migrations/003_partner_change_requests_and_strong_auth.sql', approvalMigrationPath],
   ['backend/supabase/migrations/005_security_guards_and_rls_hardening.sql', hardeningMigrationPath],
+  ['backend/supabase/migrations/006_instant_safe_ops_rpc.sql', safeOpsMigrationPath],
   ['backend/supabase/migrations/automations.sql', automationsPath],
 ]) {
   if (!fs.existsSync(p)) {
@@ -141,7 +147,24 @@ if (missingHardening.length > 0) {
   process.exit(1);
 }
 
+const safeOpsSql = fs.readFileSync(safeOpsMigrationPath, 'utf8');
+const safeOpsChecks = [
+  { label: 'RPC partner_quick_gps_checkin', regex: /CREATE\s+OR\s+REPLACE\s+FUNCTION\s+public\.partner_quick_gps_checkin/i },
+  { label: '150m GPS cap', regex: /v_dist\s*>\s*150/ },
+  { label: 'RPC partner_publish_safe_clear_out', regex: /CREATE\s+OR\s+REPLACE\s+FUNCTION\s+public\.partner_publish_safe_clear_out/i },
+  { label: '15%-30% Clear-Out cap', regex: /v_pct\s*<\s*15\s+OR\s+v_pct\s*>\s*30/i },
+  { label: 'RPC partner_toggle_safe_clear_out', regex: /CREATE\s+OR\s+REPLACE\s+FUNCTION\s+public\.partner_toggle_safe_clear_out/i },
+];
+const missingSafeOps = safeOpsChecks.filter((rule) => !rule.regex.test(safeOpsSql));
+if (missingSafeOps.length > 0) {
+  console.error('❌ backend/supabase/migrations/006_instant_safe_ops_rpc.sql failed integrity check:');
+  for (const m of missingSafeOps) {
+    console.error(`   - Missing ${m.label}`);
+  }
+  process.exit(1);
+}
+
 const lineCount = schemaSql.split(/\r?\n/).length;
 console.log(
-  `✅ Schema integrity OK: backend/supabase/schema.sql (${lineCount} lines, 7 tables, strict triggers, FK/RLS indexes, 5 RPCs, Realtime) + Migrations 002/003/005 + admin_partner_dashboards.sql + automations.sql verified.`
+  `✅ Schema integrity OK: backend/supabase/schema.sql (${lineCount} lines, 7 tables, strict triggers, FK/RLS indexes, 5 RPCs, Realtime) + Migrations 002/003/005/006 + admin_partner_dashboards.sql + automations.sql verified.`
 );

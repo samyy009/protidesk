@@ -1037,3 +1037,61 @@ export async function rejectPartnerChangeRequest({ requestId, notes = '' }) {
   if (error) throw error;
   return data;
 }
+
+/* =========================================================================
+ * SAFE INSTANT PARTNER OPS (Migration 006: GPS <=150m & Clear-Out 15%-30%)
+ * ========================================================================= */
+
+export async function quickPartnerGpsCheckin({ stallId, lat, lng }) {
+  const sb = ensureSupabase();
+  const { data, error } = await sb.rpc('partner_quick_gps_checkin', {
+    p_stall_id: stallId,
+    p_lat: Number(lat),
+    p_lng: Number(lng),
+  });
+  if (error) {
+    const missingRpc = error.code === 'PGRST202' || error.code === '42883';
+    if (missingRpc) return { applied: false, approval_required: true, missingRpc: true };
+    throw error;
+  }
+  return data;
+}
+
+export async function publishSafeClearOutOffer({
+  stallId,
+  menuItemId = null,
+  itemName,
+  originalPriceInr,
+  discountPriceInr,
+  remainingQty = 5,
+}) {
+  const sb = ensureSupabase();
+  const { data, error } = await sb.rpc('partner_publish_safe_clear_out', {
+    p_stall_id: stallId,
+    p_menu_item_id: menuItemId || null,
+    p_item_name: String(itemName || '').trim(),
+    p_original_price_inr: Math.round(Number(originalPriceInr) || 0),
+    p_discount_price_inr: Math.round(Number(discountPriceInr) || 0),
+    p_remaining_qty: Math.max(1, Math.round(Number(remainingQty) || 5)),
+  });
+  if (error) {
+    const missingRpc = error.code === 'PGRST202' || error.code === '42883';
+    if (missingRpc) return { applied: false, approval_required: true, missingRpc: true };
+    throw error;
+  }
+  return data;
+}
+
+export async function toggleSafeClearOutOffer({ offerId, isActive }) {
+  const sb = ensureSupabase();
+  const { data, error } = await sb.rpc('partner_toggle_safe_clear_out', {
+    p_offer_id: offerId,
+    p_is_active: Boolean(isActive),
+  });
+  if (error) {
+    const missingRpc = error.code === 'PGRST202' || error.code === '42883';
+    if (missingRpc) return { applied: false, approval_required: true, missingRpc: true };
+    throw error;
+  }
+  return data;
+}

@@ -8,11 +8,13 @@ import {
 } from '../../components/dashboard/DataStateNotice';
 import {
   formatINR,
+  publishSafeClearOutOffer,
   submitPartnerChangeRequest,
+  toggleSafeClearOutOffer,
 } from '../../services/dashboardService';
 
 export default function PartnerClearOutPage() {
-  const { partnerUser, stall, bundle, setBundle, setHeaderActions } = useOutletContext();
+  const { partnerUser, stall, bundle, setBundle, reload, setHeaderActions } = useOutletContext();
   const [showCreate, setShowCreate] = useState(false);
   const [infoMsg, setInfoMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
@@ -87,11 +89,37 @@ export default function PartnerClearOutPage() {
         discount_price_inr: discounted,
         remaining_qty: Math.max(1, Number(form.remaining_qty) || 5),
       };
+      const quickRes = await publishSafeClearOutOffer({
+        stallId: stall.id,
+        menuItemId: proposed.menu_item_id,
+        itemName: proposed.item_name,
+        originalPriceInr: proposed.original_price_inr,
+        discountPriceInr: proposed.discount_price_inr,
+        remainingQty: proposed.remaining_qty,
+      });
+
+      if (quickRes?.applied) {
+        setShowCreate(false);
+        setForm({
+          menu_item_id: '',
+          item_name: '',
+          original_price_inr: '',
+          discount_price_inr: '',
+          remaining_qty: '5',
+        });
+        setInfoMsg(
+          `Clear-Out deal "${proposed.item_name}" (${quickRes.discount_pct}% OFF) published LIVE immediately!`
+        );
+        if (reload) await reload();
+        return;
+      }
+
+      const pct = Math.round(((original - discounted) / original) * 100);
       const req = await submitPartnerChangeRequest({
         stallId: stall.id,
         vendorId: partnerUser?.id || stall.vendor_id,
         entityType: 'CLEAR_OUT_ADD',
-        title: `Clear-Out deal "${proposed.item_name}" (₹${original} → ₹${discounted})`,
+        title: `Clear-Out deal "${proposed.item_name}" (₹${original} → ₹${discounted}, ${quickRes?.discount_pct ?? pct}% off)`,
         currentSnapshot: {},
         proposedPayload: proposed,
       });
@@ -107,7 +135,11 @@ export default function PartnerClearOutPage() {
         discount_price_inr: '',
         remaining_qty: '5',
       });
-      setInfoMsg(`Clear-Out deal "${proposed.item_name}" sent to Admin for approval.`);
+      setInfoMsg(
+        quickRes?.missingRpc
+          ? `Clear-Out deal "${proposed.item_name}" sent to Admin (run Migration 006 for instant 15–30% deals).`
+          : `Discount ${quickRes?.discount_pct ?? pct}% is outside the 15–30% instant cap — sent to Admin for approval.`
+      );
     } catch (err) {
       setErrorMsg(err.message || 'Could not submit clear-out offer request.');
     } finally {
@@ -120,6 +152,19 @@ export default function PartnerClearOutPage() {
     setInfoMsg('');
     try {
       const nextActive = !offer.is_active;
+      const quickRes = await toggleSafeClearOutOffer({ offerId: offer.id, isActive: nextActive });
+      if (quickRes?.applied) {
+        setBundle((prev) => ({
+          ...prev,
+          clearOutOffers: prev.clearOutOffers.map((o) =>
+            o.id === offer.id ? { ...o, is_active: nextActive } : o
+          ),
+        }));
+        setInfoMsg(
+          `Clear-Out deal "${offer.item_name}" ${nextActive ? 'activated live' : 'paused'} immediately.`
+        );
+        return;
+      }
       const req = await submitPartnerChangeRequest({
         stallId: stall.id,
         vendorId: partnerUser?.id || stall.vendor_id,
