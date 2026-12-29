@@ -141,12 +141,18 @@ CREATE TABLE IF NOT EXISTS public.orders (
   routine_type TEXT,
   customizations TEXT[] DEFAULT '{}',
   payment_status TEXT CHECK (payment_status IN ('PAY_AT_PICKUP', 'CLAIMED_PAID', 'UPI_CLAIMED', 'PAID')) DEFAULT 'PAY_AT_PICKUP',
+  payment_utr TEXT,
+  payment_verified_at TIMESTAMPTZ,
+  payment_verified_by UUID REFERENCES public.users(id) ON DELETE SET NULL,
   two_mins_away BOOLEAN DEFAULT FALSE,
   status TEXT CHECK (status IN ('NEW', 'ACCEPTED', 'PREPPING', 'READY', 'PICKED_UP', 'COMPLETED', 'CANCELLED')) DEFAULT 'PREPPING',
   created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
 ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS payment_status TEXT DEFAULT 'PAY_AT_PICKUP';
+ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS payment_utr TEXT;
+ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS payment_verified_at TIMESTAMPTZ;
+ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS payment_verified_by UUID REFERENCES public.users(id) ON DELETE SET NULL;
 
 DO $$
 BEGIN
@@ -174,7 +180,8 @@ CREATE TABLE IF NOT EXISTS public.daily_inventory_logs (
   prepared_qty INTEGER NOT NULL CHECK (prepared_qty >= 0),
   sold_qty INTEGER NOT NULL CHECK (sold_qty >= 0),
   unsold_saved_clearout INTEGER DEFAULT 0 CHECK (unsold_saved_clearout >= 0),
-  unsold_qty INTEGER GENERATED ALWAYS AS (GREATEST(0, prepared_qty - sold_qty)) STORED
+  unsold_qty INTEGER GENERATED ALWAYS AS (GREATEST(0, prepared_qty - sold_qty)) STORED,
+  CONSTRAINT uq_daily_inventory_logs_item_date UNIQUE (stall_id, menu_item_id, log_date)
 );
 
 -- =========================================================================
@@ -191,7 +198,9 @@ CREATE INDEX IF NOT EXISTS idx_routine_passes_stall_status ON public.routine_pas
 CREATE INDEX IF NOT EXISTS idx_routine_passes_menu_item_id ON public.routine_passes (menu_item_id);
 CREATE INDEX IF NOT EXISTS idx_orders_buyer_created ON public.orders (buyer_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_orders_stall_slot_status ON public.orders (stall_id, slot_time, status);
+CREATE INDEX IF NOT EXISTS idx_orders_stall_slot_created ON public.orders (stall_id, slot_time, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_orders_menu_item_id ON public.orders (menu_item_id);
+CREATE INDEX IF NOT EXISTS idx_orders_payment_verified_by ON public.orders (payment_verified_by);
 CREATE INDEX IF NOT EXISTS idx_inventory_logs_stall_date ON public.daily_inventory_logs (stall_id, log_date DESC);
 CREATE INDEX IF NOT EXISTS idx_inventory_logs_menu_item_id ON public.daily_inventory_logs (menu_item_id);
 
@@ -222,7 +231,8 @@ CROSS JOIN LATERAL (
   WHERE d.menu_item_id = m.id
 ) l;
 
-GRANT SELECT ON public.v_next_day_prep_forecast TO anon, authenticated;
+REVOKE ALL ON public.v_next_day_prep_forecast FROM PUBLIC, anon;
+GRANT SELECT ON public.v_next_day_prep_forecast TO authenticated;
 
 -- =========================================================================
 -- Auth Helper Functions (Hardened Search Path + Cached Lookup)
@@ -312,7 +322,7 @@ AS $$
 BEGIN
   IF current_user IN ('anon', 'authenticated') AND NOT (SELECT public.is_admin()) THEN
     IF TG_OP = 'INSERT' THEN
-      NEW.role := CASE WHEN NEW.role = 'VENDOR' THEN 'VENDOR' ELSE 'BUYER' END;
+      NEW.role := 'BUYER';
     ELSE
       NEW.role := OLD.role;
     END IF;
@@ -352,6 +362,56 @@ DROP TRIGGER IF EXISTS guard_stall_approval ON public.stalls;
 CREATE TRIGGER guard_stall_approval
   BEFORE INSERT OR UPDATE ON public.stalls
   FOR EACH ROW EXECUTE FUNCTION public.guard_stall_approval();
+
+CREATE OR REPLACE FUNCTION public.guard_routine_pass_write()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SET search_path = ''
+AS $$
+BEGIN
+  IF current_user IN ('anon', 'authenticated')
+     AND NOT (SELECT public.is_admin())
+     AND COALESCE(current_setting('protidesk.internal_rpc', TRUE), '') <> 'on'
+  THEN
+    IF TG_OP = 'INSERT' THEN
+      IF NEW.buyer_id IS DISTINCT FROM (SELECT public.current_app_user_id()) THEN
+        RAISE EXCEPTION 'FORBIDDEN_PASS_OWNER: Cannot create a routine pass for another user.'
+          USING ERRCODE = '42501';
+      END IF;
+      IF NEW.total_days IS NULL OR NEW.total_days < 1 OR NEW.total_days > 31 THEN
+        RAISE EXCEPTION 'INVALID_PASS_DAYS: total_days must be between 1 and 31.'
+          USING ERRCODE = '22023';
+      END IF;
+      NEW.remaining_days := NEW.total_days;
+      NEW.rollover_days_added := 0;
+      NEW.status := 'ACTIVE';
+    ELSE
+      IF NEW.buyer_id IS DISTINCT FROM OLD.buyer_id
+         OR NEW.stall_id IS DISTINCT FROM OLD.stall_id
+         OR NEW.menu_item_id IS DISTINCT FROM OLD.menu_item_id
+         OR NEW.plan_type IS DISTINCT FROM OLD.plan_type
+         OR NEW.total_days IS DISTINCT FROM OLD.total_days
+         OR NEW.remaining_days IS DISTINCT FROM OLD.remaining_days
+         OR NEW.rollover_days_added IS DISTINCT FROM OLD.rollover_days_added
+         OR NEW.created_at IS DISTINCT FROM OLD.created_at
+      THEN
+        RAISE EXCEPTION 'FORBIDDEN_PASS_EDIT: Pass balance, rollover days, and stall assignment cannot be edited directly.'
+          USING ERRCODE = '42501';
+      END IF;
+      IF NEW.status IS DISTINCT FROM OLD.status AND (OLD.status = 'COMPLETED' OR NEW.status NOT IN ('ACTIVE', 'PAUSED')) THEN
+        RAISE EXCEPTION 'INVALID_PASS_STATUS: Buyers can only pause or resume an active pass.'
+          USING ERRCODE = '22023';
+      END IF;
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS guard_routine_pass_write ON public.routine_passes;
+CREATE TRIGGER guard_routine_pass_write
+  BEFORE INSERT OR UPDATE ON public.routine_passes
+  FOR EACH ROW EXECUTE FUNCTION public.guard_routine_pass_write();
 
 -- =========================================================================
 -- RPC 1: 500m Radius Discovery Query (Free PostGIS Geospatial Lookup)
@@ -498,6 +558,7 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
 DECLARE
+  v_auth_uid UUID;
   v_buyer_id UUID;
   v_existing RECORD;
   v_stall RECORD;
@@ -507,21 +568,69 @@ DECLARE
   v_final_price INTEGER;
   v_remaining_stock INTEGER;
   v_next_sold INTEGER;
+  v_today_ist DATE := (NOW() AT TIME ZONE 'Asia/Kolkata')::DATE;
+  v_clean_code TEXT;
 BEGIN
+  v_auth_uid := (SELECT auth.uid());
+  IF v_auth_uid IS NULL THEN
+    RAISE EXCEPTION 'UNAUTHENTICATED: Please sign in before placing an order.'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF p_order_id IS NULL THEN
+    RAISE EXCEPTION 'INVALID_ORDER_ID: Order ID is required.'
+      USING ERRCODE = '22023';
+  END IF;
+
   IF p_quantity IS NULL OR p_quantity <= 0 THEN
-    RAISE EXCEPTION 'INVALID_QUANTITY: Quantity must be greater than zero';
+    RAISE EXCEPTION 'INVALID_QUANTITY: Quantity must be greater than zero'
+      USING ERRCODE = '22023';
   END IF;
 
-  IF p_payment_status NOT IN ('PAY_AT_PICKUP', 'CLAIMED_PAID', 'UPI_CLAIMED', 'PAID') THEN
-    RAISE EXCEPTION 'INVALID_PAYMENT_STATUS: Unsupported payment status %', p_payment_status;
+  v_clean_code := TRIM(COALESCE(p_pickup_code::TEXT, ''));
+  IF v_clean_code !~ '^\d{4}$' THEN
+    RAISE EXCEPTION 'INVALID_PICKUP_CODE: Pickup code must be a 4-digit number.'
+      USING ERRCODE = '22023';
   END IF;
 
-  -- Idempotency check for offline queue replays
-  SELECT id, unit_price_inr, status INTO v_existing
-  FROM public.orders
-  WHERE id = p_order_id;
+  IF p_payment_status IS NULL OR p_payment_status NOT IN ('PAY_AT_PICKUP', 'CLAIMED_PAID') THEN
+    RAISE EXCEPTION 'INVALID_PAYMENT_STATUS: Clients can only submit PAY_AT_PICKUP or CLAIMED_PAID.'
+      USING ERRCODE = '22023';
+  END IF;
+
+  v_buyer_id := (SELECT public.current_app_user_id());
+
+  IF v_buyer_id IS NULL THEN
+    INSERT INTO public.users (auth_uid, email, role)
+    SELECT u.id, u.email, 'BUYER'
+    FROM auth.users u
+    WHERE u.id = v_auth_uid
+    ON CONFLICT (auth_uid) DO NOTHING;
+    v_buyer_id := (SELECT public.current_app_user_id());
+  END IF;
+
+  IF v_buyer_id IS NULL THEN
+    RAISE EXCEPTION 'PROFILE_MISSING: User profile could not be initialized.'
+      USING ERRCODE = '42501';
+  END IF;
+
+  -- Idempotency check for offline queue replays (scoped to owner / vendor / admin)
+  SELECT o.id, o.buyer_id, o.unit_price_inr, o.status, s.vendor_id
+  INTO v_existing
+  FROM public.orders o
+  JOIN public.stalls s ON s.id = o.stall_id
+  WHERE o.id = p_order_id;
 
   IF FOUND THEN
+    IF NOT (
+      (SELECT public.is_admin())
+      OR v_existing.buyer_id = v_buyer_id
+      OR v_existing.vendor_id = v_buyer_id
+    ) THEN
+      RAISE EXCEPTION 'UNAUTHORIZED: Order ID already exists for another account.'
+        USING ERRCODE = '42501';
+    END IF;
+
     SELECT daily_stock INTO v_remaining_stock
     FROM public.menu_items
     WHERE id = p_menu_item_id;
@@ -535,22 +644,11 @@ BEGIN
     );
   END IF;
 
-  v_buyer_id := (SELECT public.current_app_user_id());
-
-  IF (SELECT auth.uid()) IS NOT NULL AND v_buyer_id IS NULL THEN
-    INSERT INTO public.users (auth_uid, email, role)
-    SELECT u.id, u.email, 'BUYER'
-    FROM auth.users u
-    WHERE u.id = (SELECT auth.uid())
-    ON CONFLICT (auth_uid) DO NOTHING;
-    v_buyer_id := (SELECT public.current_app_user_id());
-  END IF;
-
   SELECT id, approval_status, is_open, emergency_closed, rain_mode, clear_out_active, slot_capacity
   INTO v_stall
   FROM public.stalls
   WHERE id = p_stall_id
-  FOR SHARE;
+  FOR UPDATE;
 
   IF NOT FOUND THEN
     RAISE EXCEPTION 'STALL_NOT_FOUND: Target stall does not exist';
@@ -567,7 +665,8 @@ BEGIN
   FROM public.orders
   WHERE stall_id = p_stall_id
     AND slot_time = p_slot_time
-    AND status IN ('NEW', 'ACCEPTED', 'PREPPING', 'READY');
+    AND status IN ('NEW', 'ACCEPTED', 'PREPPING', 'READY')
+    AND (created_at AT TIME ZONE 'Asia/Kolkata')::DATE = v_today_ist;
 
   IF v_slot_used + p_quantity > COALESCE(v_stall.slot_capacity, 15) THEN
     RAISE EXCEPTION 'SLOT_FULL: Pickup slot % has reached capacity', p_slot_time;
@@ -592,6 +691,8 @@ BEGIN
     ELSE v_base_price
   END;
 
+  PERFORM set_config('protidesk.internal_rpc', 'on', TRUE);
+
   INSERT INTO public.orders (
     id, buyer_id, stall_id, menu_item_id, item_name, unit_price_inr,
     pickup_code, quantity, slot_time, routine_type, customizations,
@@ -599,7 +700,7 @@ BEGIN
   )
   VALUES (
     p_order_id, v_buyer_id, p_stall_id, p_menu_item_id, v_item_name, v_final_price,
-    p_pickup_code, p_quantity, p_slot_time, p_routine_type, COALESCE(p_customizations, '{}'),
+    v_clean_code, p_quantity, p_slot_time, p_routine_type, COALESCE(p_customizations, '{}'),
     p_payment_status, FALSE, 'PREPPING'
   );
 
@@ -629,6 +730,11 @@ DECLARE
   v_caller_id UUID;
   v_next_stock INTEGER;
 BEGIN
+  IF (SELECT auth.uid()) IS NULL THEN
+    RAISE EXCEPTION 'UNAUTHENTICATED: Please sign in before cancelling an order.'
+      USING ERRCODE = '42501';
+  END IF;
+
   v_caller_id := (SELECT public.current_app_user_id());
 
   SELECT o.*, s.vendor_id
@@ -645,7 +751,6 @@ BEGIN
   IF NOT (
     (SELECT public.is_admin())
     OR (v_caller_id IS NOT NULL AND (v_order.buyer_id = v_caller_id OR v_order.vendor_id = v_caller_id))
-    OR ((SELECT auth.uid()) IS NULL AND v_order.buyer_id IS NULL)
   ) THEN
     RAISE EXCEPTION 'UNAUTHORIZED: Only the buyer, stall vendor, or admin can cancel this order';
   END IF;
@@ -689,10 +794,18 @@ CREATE OR REPLACE FUNCTION public.buyer_ping(
   p_claim_paid BOOLEAN DEFAULT FALSE
 )
 RETURNS VOID
-LANGUAGE sql
+LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = ''
 AS $$
+BEGIN
+  IF (SELECT auth.uid()) IS NULL THEN
+    RAISE EXCEPTION 'UNAUTHENTICATED: Please sign in to update this order.'
+      USING ERRCODE = '42501';
+  END IF;
+
+  PERFORM set_config('protidesk.internal_rpc', 'on', TRUE);
+
   UPDATE public.orders
   SET
     two_mins_away = two_mins_away OR NOT COALESCE(p_claim_paid, FALSE),
@@ -701,10 +814,8 @@ AS $$
       ELSE payment_status
     END
   WHERE id = p_order_id
-    AND (
-      buyer_id = (SELECT public.current_app_user_id())
-      OR ((SELECT auth.uid()) IS NULL AND buyer_id IS NULL)
-    );
+    AND buyer_id = (SELECT public.current_app_user_id());
+END;
 $$;
 
 -- =========================================================================
@@ -740,7 +851,7 @@ CREATE POLICY "users_insert_self" ON public.users
   FOR INSERT
   WITH CHECK (
     (SELECT auth.uid()) = auth_uid
-    AND role IN ('BUYER', 'VENDOR')
+    AND role = 'BUYER'
   );
 
 -- ZONES policies
@@ -839,8 +950,13 @@ DROP POLICY IF EXISTS "passes_buyer_insert" ON public.routine_passes;
 CREATE POLICY "passes_buyer_insert" ON public.routine_passes
   FOR INSERT
   WITH CHECK (
-    buyer_id = (SELECT public.current_app_user_id())
-    OR (SELECT public.is_admin())
+    (SELECT public.is_admin())
+    OR (
+      buyer_id = (SELECT public.current_app_user_id())
+      AND remaining_days = total_days
+      AND COALESCE(rollover_days_added, 0) = 0
+      AND status = 'ACTIVE'
+    )
   );
 
 DROP POLICY IF EXISTS "passes_buyer_update" ON public.routine_passes;
@@ -871,14 +987,7 @@ CREATE POLICY "orders_read_own_or_vendor" ON public.orders
 DROP POLICY IF EXISTS "orders_buyer_insert" ON public.orders;
 CREATE POLICY "orders_buyer_insert" ON public.orders
   FOR INSERT
-  WITH CHECK (
-    (
-      buyer_id = (SELECT public.current_app_user_id())
-      AND status IN ('NEW', 'PREPPING')
-      AND payment_status IN ('PAY_AT_PICKUP', 'CLAIMED_PAID')
-    )
-    OR (SELECT public.is_admin())
-  );
+  WITH CHECK ((SELECT public.is_admin()));
 
 DROP POLICY IF EXISTS "orders_buyer_or_vendor_update" ON public.orders;
 CREATE POLICY "orders_buyer_or_vendor_update" ON public.orders
@@ -973,6 +1082,7 @@ GRANT EXECUTE ON FUNCTION public.buyer_ping(UUID, BOOLEAN) TO authenticated;
 REVOKE EXECUTE ON FUNCTION public.handle_new_auth_user() FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public.guard_user_role() FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public.guard_stall_approval() FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.guard_routine_pass_write() FROM PUBLIC, anon, authenticated;
 
 REVOKE EXECUTE ON FUNCTION public.current_app_user_id() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.current_app_user_id() TO anon, authenticated;

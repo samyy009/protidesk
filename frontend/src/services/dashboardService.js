@@ -122,6 +122,7 @@ export async function fetchAdminOverviewData() {
     buyersRes,
     vendorsRes,
     stallsRes,
+    ordersCountRes,
     ordersRes,
     appsRes,
     inspectionsRes,
@@ -132,6 +133,7 @@ export async function fetchAdminOverviewData() {
     sb.from('users').select('id', { count: 'exact', head: true }).eq('role', 'BUYER'),
     sb.from('users').select('id, partner_status, is_suspended', { count: 'exact' }).eq('role', 'VENDOR'),
     sb.from('stalls').select('id, name, approval_status, is_open, verified_clean, hygiene_score'),
+    sb.from('orders').select('id', { count: 'exact', head: true }),
     sb
       .from('orders')
       .select('id, stall_id, buyer_name, item_name, pickup_code, unit_price_inr, quantity, status, created_at')
@@ -174,6 +176,7 @@ export async function fetchAdminOverviewData() {
   if (buyersRes.error) partialErrors.push(`users (buyers): ${buyersRes.error.message}`);
   if (vendorsRes.error) partialErrors.push(`users (vendors): ${vendorsRes.error.message}`);
   if (stallsRes.error) partialErrors.push(`stalls: ${stallsRes.error.message}`);
+  if (ordersCountRes.error) partialErrors.push(`orders count: ${ordersCountRes.error.message}`);
   if (ordersRes.error) partialErrors.push(`orders: ${ordersRes.error.message}`);
   if (invLogsRes.error && !isMissingTableError(invLogsRes.error)) {
     partialErrors.push(`daily_inventory_logs: ${invLogsRes.error.message}`);
@@ -216,7 +219,7 @@ export async function fetchAdminOverviewData() {
       totalBuyers: buyersRes.count || 0,
       activePartners,
       activeStalls,
-      totalOrders: orders.length,
+      totalOrders: ordersCountRes.count ?? orders.length,
       todayRevenue,
       pendingApplications: pendingApps,
       pendingChangeRequests,
@@ -267,7 +270,14 @@ export async function reviewPartnerApplication({ applicationId, status, reviewer
       return updatedApp || { id: applicationId, status: 'APPROVED', reviewer_notes: reviewerNotes || null };
     }
     const missingRpc = rpcErr.code === 'PGRST202' || rpcErr.code === '42883';
-    if (!missingRpc) throw rpcErr;
+    if (missingRpc) {
+      const err = new Error(
+        'Migration 003/005 RPC "approve_partner_application_and_link_stall" is missing. Apply Migrations 003 and 005 in Supabase SQL Editor before approving applications.'
+      );
+      err.code = 'MIGRATION_REQUIRED';
+      throw err;
+    }
+    throw rpcErr;
   }
 
   const { data: app, error } = await sb
@@ -762,11 +772,55 @@ export async function rejectPartnerOrderAtomic(orderId) {
   if (error) {
     const missingRpc = error.code === 'PGRST202' || error.code === '42883';
     if (missingRpc) {
-      return updatePartnerOrderStatus(orderId, 'CANCELLED');
+      const err = new Error(
+        'Migration required: RPC "cancel_order_and_restore_stock" is not installed. Apply Migration 007_production_lockdown.sql before cancelling orders so stock is restored atomically.'
+      );
+      err.code = 'MIGRATION_REQUIRED';
+      throw err;
     }
     throw error;
   }
   return { id: orderId, status: 'CANCELLED', restored_qty: data?.restored_qty ?? 0, remaining_stock: data?.remaining_stock };
+}
+
+export async function verifyPartnerOrderUpiPayment(orderId, utr = '') {
+  const sb = ensureSupabase();
+  const { data, error } = await sb.rpc('verify_order_upi_payment', {
+    p_order_id: orderId,
+    p_utr: String(utr || '').trim() || null,
+  });
+  if (error) {
+    const missingRpc = error.code === 'PGRST202' || error.code === '42883';
+    if (missingRpc) {
+      const err = new Error(
+        'Migration 007 required: RPC "verify_order_upi_payment" is not installed. Run backend/supabase/migrations/007_production_lockdown.sql in Supabase SQL Editor.'
+      );
+      err.code = 'MIGRATION_REQUIRED';
+      throw err;
+    }
+    throw error;
+  }
+  return data;
+}
+
+export async function adjustPartnerMenuStockAtomic(itemId, delta) {
+  const sb = ensureSupabase();
+  const { data, error } = await sb.rpc('adjust_menu_stock', {
+    p_item_id: itemId,
+    p_delta: Math.trunc(Number(delta) || 0),
+  });
+  if (error) {
+    const missingRpc = error.code === 'PGRST202' || error.code === '42883';
+    if (missingRpc) {
+      const err = new Error(
+        'Migration 007 required: RPC "adjust_menu_stock" is not installed. Run backend/supabase/migrations/007_production_lockdown.sql in Supabase SQL Editor.'
+      );
+      err.code = 'MIGRATION_REQUIRED';
+      throw err;
+    }
+    throw error;
+  }
+  return data;
 }
 
 export async function archiveAndResetMorningStock(stallId, menuItems = [], weatherCondition = 'CLEAR') {
@@ -788,7 +842,9 @@ export async function archiveAndResetMorningStock(stallId, menuItems = [], weath
     }));
 
   if (logsToWrite.length > 0) {
-    const { error: logErr } = await sb.from('daily_inventory_logs').insert(logsToWrite);
+    const { error: logErr } = await sb
+      .from('daily_inventory_logs')
+      .upsert(logsToWrite, { onConflict: 'stall_id,menu_item_id,log_date' });
     if (logErr) throw logErr;
   }
 

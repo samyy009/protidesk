@@ -95,8 +95,13 @@ for (const target of rlsGuardedChecks) {
       hasError = true;
       console.error(`❌ ${target}: ${error.message} (${ms}ms)`);
     }
+  } else if (target === 'v_next_day_prep_forecast' || (data?.length ?? 0) > 0) {
+    hasError = true;
+    console.error(
+      `🚨 SECURITY: anon could read ${data?.length ?? 0} row(s) from ${target} (${ms}ms) — apply Migration 007_production_lockdown.sql!`
+    );
   } else {
-    console.log(`✅ ${target}: OK (${data?.length ?? 0} rows, ${ms}ms)`);
+    console.log(`✅ ${target}: anon saw 0 rows (${ms}ms)`);
   }
 }
 
@@ -141,7 +146,7 @@ if (rpcError) {
   );
 }
 
-// Non-destructive check for Migration 002 atomic order RPC presence & anon restriction
+// Non-destructive check for Migration 002/007 atomic order RPC presence & strict anon block
 const { error: atomicProbeErr } = await supabase.rpc('place_express_order', {
   p_order_id: '00000000-0000-4000-8000-000000000000',
   p_stall_id: '00000000-0000-4000-8000-000000000000',
@@ -152,21 +157,67 @@ const { error: atomicProbeErr } = await supabase.rpc('place_express_order', {
 });
 if (atomicProbeErr && (atomicProbeErr.code === 'PGRST202' || atomicProbeErr.code === '42883')) {
   console.log(
-    'ℹ️  Migration 002 RPC (place_express_order) not yet applied in Supabase SQL Editor — run backend/supabase/schema.sql or backend/supabase/migrations/002_indexes_and_atomic_orders.sql when ready.'
+    'ℹ️  Migration 002/007 RPC (place_express_order) not yet applied in Supabase SQL Editor.'
   );
 } else if (
-  !atomicProbeErr ||
-  atomicProbeErr.code === '42501' ||
-  /permission denied|insufficient_privilege|P0001|quantity|authentication|JWT/i.test(
-    atomicProbeErr.message || ''
-  )
+  atomicProbeErr &&
+  (atomicProbeErr.code === '42501' ||
+    /permission denied|insufficient_privilege|UNAUTHENTICATED|JWT/i.test(
+      atomicProbeErr.message || ''
+    ))
 ) {
-  console.log('✅ Migration 002 RPC (place_express_order): installed & guarded');
+  console.log('🔒 RPC place_express_order: installed & anon blocked as intended');
+} else if (!atomicProbeErr) {
+  hasError = true;
+  console.error(
+    '🚨 SECURITY: anon executed place_express_order without rejection — apply Migration 007_production_lockdown.sql!'
+  );
 } else {
   hasError = true;
   console.error(
-    `❌ Migration 002 RPC (place_express_order): ${atomicProbeErr.message || 'Unknown error'}`
+    `🚨 SECURITY / ERROR: RPC place_express_order returned unexpected error for anon (${atomicProbeErr.code}): ${atomicProbeErr.message || 'Unknown error'}`
   );
+}
+
+// Read-only security probe: auto_flag_clear_out_candidates must NOT be callable by anon
+// (Never call auto_check_dead_mans_switch() here because it mutates stalls.is_open!)
+const { error: clearOutRpcErr } = await supabase.rpc('auto_flag_clear_out_candidates', {
+  min_stock: 0,
+});
+if (clearOutRpcErr && (clearOutRpcErr.code === 'PGRST202' || clearOutRpcErr.code === '42883')) {
+  console.log('ℹ️  Optional RPC auto_flag_clear_out_candidates not installed.');
+} else if (
+  clearOutRpcErr &&
+  (clearOutRpcErr.code === '42501' || /permission denied/i.test(clearOutRpcErr.message || ''))
+) {
+  console.log('🔒 RPC auto_flag_clear_out_candidates: anon blocked as intended');
+} else {
+  hasError = true;
+  console.error(
+    '🚨 SECURITY: anon can execute auto_flag_clear_out_candidates() — apply Migration 007_production_lockdown.sql!'
+  );
+}
+
+// Non-destructive presence & anon-block probes for Migration 007 RPCs
+for (const [rpcName, args] of [
+  ['verify_order_upi_payment', { p_order_id: '00000000-0000-4000-8000-000000000000' }],
+  ['adjust_menu_stock', { p_item_id: '00000000-0000-4000-8000-000000000000', p_delta: 0 }],
+]) {
+  const { error: err007 } = await supabase.rpc(rpcName, args);
+  if (err007 && (err007.code === 'PGRST202' || err007.code === '42883')) {
+    console.log(`ℹ️  Migration 007 RPC (${rpcName}): pending SQL migration`);
+  } else if (
+    err007 &&
+    (err007.code === '42501' ||
+      /permission denied|UNAUTHENTICATED/i.test(err007.message || ''))
+  ) {
+    console.log(`🔒 Migration 007 RPC (${rpcName}): installed & anon blocked as intended`);
+  } else {
+    hasError = true;
+    console.error(
+      `🚨 SECURITY / ERROR: RPC ${rpcName} allowed anon or failed unexpectedly (${err007?.code || 'OK'}): ${err007?.message || ''}`
+    );
+  }
 }
 
 console.log(`Completed in ${Date.now() - startTotal}ms.`);

@@ -29,6 +29,12 @@ const safeOpsMigrationPath = path.join(
   'migrations',
   '006_instant_safe_ops_rpc.sql'
 );
+const lockdownMigrationPath = path.join(
+  supabaseDir,
+  'migrations',
+  '007_production_lockdown.sql'
+);
+const devDemoPath = path.join(supabaseDir, 'dev_demo_rls.sql');
 const automationsPath = path.join(supabaseDir, 'migrations', 'automations.sql');
 
 if (!fs.existsSync(schemaPath)) {
@@ -57,10 +63,19 @@ const requiredPatterns = [
   { label: 'stalls.last_rollover_on column', regex: /last_rollover_on\s+DATE/i },
   { label: 'routine_passes.menu_item_id FK', regex: /idx_routine_passes_menu_item_id/i },
   { label: 'orders.payment_status CLAIMED_PAID enum', regex: /CLAIMED_PAID/ },
+  { label: 'orders.payment_utr column', regex: /payment_utr\s+TEXT/i },
+  { label: 'orders.payment_verified_at column', regex: /payment_verified_at\s+TIMESTAMPTZ/i },
+  { label: 'orders.payment_verified_by column', regex: /payment_verified_by\s+UUID/i },
+  { label: 'unique daily_inventory_logs constraint', regex: /uq_daily_inventory_logs_item_date/i },
   { label: 'FK index idx_orders_stall_slot_status', regex: /CREATE\s+INDEX\s+IF\s+NOT\s+EXISTS\s+idx_orders_stall_slot_status/i },
+  { label: 'index idx_orders_stall_slot_created', regex: /idx_orders_stall_slot_created/i },
+  { label: 'FK index idx_orders_payment_verified_by', regex: /idx_orders_payment_verified_by/i },
   { label: 'cached RLS (SELECT auth.uid())', regex: /\(\s*SELECT\s+auth\.uid\(\)\s*\)/i },
   { label: 'trigger guard_user_role', regex: /CREATE\s+TRIGGER\s+guard_user_role\b/i },
   { label: 'trigger guard_stall_approval', regex: /CREATE\s+TRIGGER\s+guard_stall_approval\b/i },
+  { label: 'trigger guard_routine_pass_write', regex: /CREATE\s+TRIGGER\s+guard_routine_pass_write\b/i },
+  { label: 'orders_buyer_insert admin-only', regex: /CREATE\s+POLICY\s+"orders_buyer_insert"[\s\S]*?is_admin\(\)/i },
+  { label: 'IST date scoping in place_express_order', regex: /AT\s+TIME\s+ZONE\s+'Asia\/Kolkata'/i },
   { label: 'RPC get_nearby_stalls', regex: /CREATE\s+OR\s+REPLACE\s+FUNCTION\s+public\.get_nearby_stalls/i },
   { label: 'RPC handle_rain_rollover', regex: /CREATE\s+OR\s+REPLACE\s+FUNCTION\s+public\.handle_rain_rollover/i },
   { label: 'RPC place_express_order', regex: /CREATE\s+OR\s+REPLACE\s+FUNCTION\s+public\.place_express_order/i },
@@ -79,12 +94,22 @@ if (missing.length > 0) {
   process.exit(1);
 }
 
+const placeOrderFnMatch = schemaSql.match(
+  /CREATE\s+OR\s+REPLACE\s+FUNCTION\s+public\.place_express_order[\s\S]*?\$\$;/i
+);
+if (!placeOrderFnMatch || /'PAID'/i.test(placeOrderFnMatch[0])) {
+  console.error('❌ backend/supabase/schema.sql: place_express_order() must never accept client-supplied PAID status.');
+  process.exit(1);
+}
+
 for (const [name, p] of [
   ['backend/supabase/migrations/002_indexes_and_atomic_orders.sql', migrationPath],
   ['backend/supabase/migrations/admin_partner_dashboards.sql', dashboardMigrationPath],
   ['backend/supabase/migrations/003_partner_change_requests_and_strong_auth.sql', approvalMigrationPath],
   ['backend/supabase/migrations/005_security_guards_and_rls_hardening.sql', hardeningMigrationPath],
   ['backend/supabase/migrations/006_instant_safe_ops_rpc.sql', safeOpsMigrationPath],
+  ['backend/supabase/migrations/007_production_lockdown.sql', lockdownMigrationPath],
+  ['backend/supabase/dev_demo_rls.sql', devDemoPath],
   ['backend/supabase/migrations/automations.sql', automationsPath],
 ]) {
   if (!fs.existsSync(p)) {
@@ -98,6 +123,7 @@ const autoChecks = [
   { label: 'security_invoker view', regex: /WITH\s*\(\s*security_invoker\s*=\s*true\s*\)/i },
   { label: 'CROSS JOIN LATERAL forecast', regex: /CROSS\s+JOIN\s+LATERAL/i },
   { label: 'REVOKE dead-mans switch execute', regex: /REVOKE\s+EXECUTE\s+ON\s+FUNCTION\s+public\.auto_check_dead_mans_switch/i },
+  { label: 'REVOKE clear-out candidates execute', regex: /REVOKE\s+EXECUTE\s+ON\s+FUNCTION\s+public\.auto_flag_clear_out_candidates/i },
   { label: 'Morning IST pg_cron schedule', regex: /\*\/15\s+0-6\s+\*\s+\*\s+\*/ },
 ];
 const missingAuto = autoChecks.filter((rule) => !rule.regex.test(automationsSql));
@@ -164,7 +190,56 @@ if (missingSafeOps.length > 0) {
   process.exit(1);
 }
 
+const devDemoSql = fs.readFileSync(devDemoPath, 'utf8');
+if (!/RAISE\s+EXCEPTION[\s\S]*SAFETY\s+ABORT/i.test(devDemoSql)) {
+  console.error('❌ backend/supabase/dev_demo_rls.sql is missing its production safety abort guard.');
+  process.exit(1);
+}
+
+const lockdownSql = fs.readFileSync(lockdownMigrationPath, 'utf8');
+const lockdownChecks = [
+  { label: 'drop demo_open_* policies loop', regex: /demo_open_%/i },
+  { label: 'revoke anon writes', regex: /REVOKE\s+INSERT,\s*UPDATE,\s*DELETE,\s*TRUNCATE/i },
+  { label: 'unique daily_inventory_logs constraint', regex: /uq_daily_inventory_logs_item_date/i },
+  { label: 'trigger guard_routine_pass_write', regex: /CREATE\s+TRIGGER\s+guard_routine_pass_write\b/i },
+  { label: 'orders_buyer_insert admin-only', regex: /CREATE\s+POLICY\s+"orders_buyer_insert"[\s\S]*?is_admin\(\)/i },
+  { label: 'bpchar signature in revoke loop', regex: /place_express_order\(uuid,uuid,uuid,bpchar,/i },
+  { label: 'IST slot capacity scoping', regex: /AT\s+TIME\s+ZONE\s+'Asia\/Kolkata'/i },
+  { label: 'RPC verify_order_upi_payment', regex: /CREATE\s+OR\s+REPLACE\s+FUNCTION\s+public\.verify_order_upi_payment/i },
+  { label: 'RPC adjust_menu_stock', regex: /CREATE\s+OR\s+REPLACE\s+FUNCTION\s+public\.adjust_menu_stock/i },
+  { label: 'revoke auto_check_dead_mans_switch', regex: /public\.auto_check_dead_mans_switch\(\)/i },
+  { label: 'revoke auto_flag_clear_out_candidates', regex: /public\.auto_flag_clear_out_candidates\(integer\)/i },
+];
+const missingLockdown = lockdownChecks.filter((rule) => !rule.regex.test(lockdownSql));
+if (missingLockdown.length > 0) {
+  console.error('❌ backend/supabase/migrations/007_production_lockdown.sql failed integrity check:');
+  for (const m of missingLockdown) {
+    console.error(`   - Missing ${m.label}`);
+  }
+  process.exit(1);
+}
+
+const lockdownPlaceOrder = lockdownSql.match(
+  /CREATE\s+OR\s+REPLACE\s+FUNCTION\s+public\.place_express_order[\s\S]*?\$\$;/i
+);
+if (!lockdownPlaceOrder || /'PAID'/i.test(lockdownPlaceOrder[0])) {
+  console.error('❌ backend/supabase/migrations/007_production_lockdown.sql: place_express_order() must reject client PAID status.');
+  process.exit(1);
+}
+
+const supabaseClientSrc = fs.readFileSync(path.join(repoRoot, 'frontend', 'src', 'services', 'supabaseClient.js'), 'utf8');
+if (/await\s+insertOrderToSupabase\s*\(|await\s+syncOrderStatusToSupabase\s*\(|await\s+updateOrderInSupabase\s*\(/.test(supabaseClientSrc)) {
+  console.error('❌ frontend/src/services/supabaseClient.js still contains an unsafe direct-table RPC fallback.');
+  process.exit(1);
+}
+
+const dashboardServiceSrc = fs.readFileSync(path.join(repoRoot, 'frontend', 'src', 'services', 'dashboardService.js'), 'utf8');
+if (/return\s+updatePartnerOrderStatus\s*\(\s*orderId\s*,\s*'CANCELLED'\s*\)/.test(dashboardServiceSrc)) {
+  console.error('❌ frontend/src/services/dashboardService.js still falls back to status-only cancellation without stock restore.');
+  process.exit(1);
+}
+
 const lineCount = schemaSql.split(/\r?\n/).length;
 console.log(
-  `✅ Schema integrity OK: backend/supabase/schema.sql (${lineCount} lines, 7 tables, strict triggers, FK/RLS indexes, 5 RPCs, Realtime) + Migrations 002/003/005/006 + admin_partner_dashboards.sql + automations.sql verified.`
+  `✅ Schema integrity OK: backend/supabase/schema.sql (${lineCount} lines, 7 tables, strict triggers, FK/RLS indexes, 5 RPCs, Realtime) + Migrations 002/003/005/006/007 + admin_partner_dashboards.sql + automations.sql + safe services verified.`
 );

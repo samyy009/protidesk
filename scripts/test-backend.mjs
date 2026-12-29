@@ -166,6 +166,8 @@ try {
     'approvePartnerChangeRequest',
     'rejectPartnerChangeRequest',
     'rejectPartnerOrderAtomic',
+    'verifyPartnerOrderUpiPayment',
+    'adjustPartnerMenuStockAtomic',
     'archiveAndResetMorningStock',
     'quickPartnerGpsCheckin',
     'publishSafeClearOutOffer',
@@ -322,10 +324,32 @@ try {
   assert.equal((await sb.placeOrderAtomicInSupabase(dummyOrder)).skipped, true);
   assert.equal((await sb.cancelOrderAtomicInSupabase(dummyOrder.id)).skipped, true);
   assert.equal((await sb.sendBuyerPingInSupabase(dummyOrder.id, true)).skipped, true);
+  assert.equal((await sb.verifyOrderUpiPaymentInSupabase(dummyOrder.id, '123456789012')).skipped, true);
+  assert.equal((await sb.adjustMenuStockAtomicInSupabase('i1', -1)).skipped, true);
+  assert.equal((await sb.insertOrderToSupabase(dummyOrder)).skipped, true);
   assert.equal(
     (await sb.logDailyInventoryToSupabase({ stallId: 's1', menuItemId: 'i1' })).skipped,
     true
   );
+
+  // Verify legacy UPI_CLAIMED normalization & reconciliation fields
+  const mappedOrder = sb.mapDbOrderToUi({
+    id: 'o1',
+    pickup_code: '4821',
+    stall_id: 's1',
+    menu_item_id: 'i1',
+    item_name: 'Sprout Salad',
+    unit_price_inr: 60,
+    quantity: 1,
+    slot_time: '08:30 AM',
+    payment_status: 'UPI_CLAIMED',
+    payment_utr: '435678901234',
+    payment_verified_at: '2026-12-29T03:00:00Z',
+    status: 'READY',
+  });
+  assert.equal(mappedOrder.paymentStatus, 'CLAIMED_PAID');
+  assert.equal(mappedOrder.paymentUtr, '435678901234');
+  assert.equal(mappedOrder.paymentVerifiedAt, '2026-12-29T03:00:00Z');
 
   const mappedPass = sb.mapDbPassToUi(
     {
