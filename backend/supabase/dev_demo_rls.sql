@@ -1,8 +1,15 @@
 -- ⚠️ PILOT / MULTI-PHONE DEMO ONLY — DO NOT USE IN PUBLIC PRODUCTION!
 -- If you want to test live multi-phone sync across Buyer, Partner (PIN 1234),
 -- and Admin (PIN 9999) WITHOUT creating Supabase Auth email accounts first,
--- run this in Supabase SQL Editor. Once real users sign in with Supabase Auth,
--- re-run supabase/schema.sql to restore strict auth.uid() RLS policies!
+-- run this ONLY on a disposable local/staging database AFTER intentionally
+-- removing the safety abort block below.
+-- To restore strict production security, run Migration 007_production_lockdown.sql!
+
+DO $$
+BEGIN
+  RAISE EXCEPTION
+    'SAFETY ABORT: dev_demo_rls.sql grants unrestricted anon write/execute access. Never run on production. Only remove this guard on a disposable staging/demo project.';
+END $$;
 
 GRANT USAGE ON SCHEMA public TO anon, authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO anon, authenticated;

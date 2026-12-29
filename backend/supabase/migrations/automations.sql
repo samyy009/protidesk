@@ -27,8 +27,8 @@ CROSS JOIN LATERAL (
   WHERE d.menu_item_id = m.id
 ) l;
 
-REVOKE ALL ON public.v_next_day_prep_forecast FROM anon, authenticated;
-GRANT SELECT ON public.v_next_day_prep_forecast TO anon, authenticated;
+REVOKE ALL ON public.v_next_day_prep_forecast FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON public.v_next_day_prep_forecast TO authenticated;
 
 -- 2. Dead-Man's Switch Function
 -- Automatically closes stalls that missed check-in for >30 minutes (called by pg_cron / service role).
@@ -77,6 +77,8 @@ AS $$
   GROUP BY s.id, s.name
   HAVING SUM(m.daily_stock) > min_stock;
 $$;
+
+REVOKE EXECUTE ON FUNCTION public.auto_flag_clear_out_candidates(INTEGER) FROM PUBLIC, anon, authenticated;
 
 -- 4. Optional pg_cron Schedule (Morning 05:30 AM - 12:29 PM IST = 00:00 - 06:59 UTC)
 -- Uncomment after enabling pg_cron in Supabase -> Database -> Extensions:

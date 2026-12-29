@@ -118,7 +118,9 @@ export function mapDbOrderToUi(row) {
     slot: row.slot_time || '08:30 AM',
     routineType: row.routine_type || '5-Day Office',
     customizations: Array.isArray(row.customizations) ? row.customizations : [],
-    paymentStatus: row.payment_status || 'PAY_AT_PICKUP',
+    paymentStatus: row.payment_status === 'UPI_CLAIMED' ? 'CLAIMED_PAID' : row.payment_status || 'PAY_AT_PICKUP',
+    paymentUtr: row.payment_utr || null,
+    paymentVerifiedAt: row.payment_verified_at || null,
     status: row.status || 'PREPPING',
     twoMinsAway: Boolean(row.two_mins_away),
     createdAt: row.created_at || new Date().toISOString(),
@@ -243,39 +245,34 @@ export async function upsertAppUserProfile(authUser, role = 'BUYER', routineMode
   return data;
 }
 
-export async function insertOrderToSupabase(order) {
-  if (!supabase) return { skipped: true };
-  let buyerId = order.buyerId || null;
-  if (!buyerId) {
-    const { data: prof } = await supabase.rpc('get_my_access_profile');
-    buyerId = Array.isArray(prof) && prof[0]?.id ? prof[0].id : null;
-  }
-  const { error } = await supabase.from('orders').insert({
-    id: order.id,
-    buyer_id: buyerId,
-    stall_id: order.stallId,
-    menu_item_id: order.itemId,
-    item_name: order.itemName,
-    unit_price_inr: order.unitPrice,
-    pickup_code: order.code,
-    quantity: order.qty || 1,
-    slot_time: order.slot,
-    routine_type: order.routineType,
-    customizations: order.customizations || [],
-    payment_status: order.paymentStatus || 'PAY_AT_PICKUP',
-    two_mins_away: Boolean(order.twoMinsAway),
-    status: order.status || 'PREPPING',
-  });
-  if (error) throw error;
-  return { skipped: false };
+function makeMigrationRequiredError(rpcName) {
+  const err = new Error(
+    `Database migration required: RPC "${rpcName}" is not installed on Supabase. Run backend/supabase/migrations/007_production_lockdown.sql (after schema.sql) in the SQL Editor.`
+  );
+  err.code = 'MIGRATION_REQUIRED';
+  return err;
 }
 
 /**
- * Atomically check slot capacity, decrement daily_stock, and create an order in Postgres.
- * Falls back cleanly to table insert if Migration 002 RPC is not yet deployed.
+ * Disabled direct order insert to prevent bypassing atomic stock/slot/pricing checks.
+ * Always use placeOrderAtomicInSupabase() which invokes place_express_order().
+ */
+export async function insertOrderToSupabase() {
+  if (!supabase) return { skipped: true };
+  throw new Error(
+    'Direct order inserts are disabled for security. Use placeOrderAtomicInSupabase() (place_express_order RPC).'
+  );
+}
+
+/**
+ * Atomically check slot capacity (today IST), decrement daily_stock, and create an order in Postgres.
+ * Never falls back to an unsafe direct table insert.
  */
 export async function placeOrderAtomicInSupabase(order) {
   if (!supabase) return { skipped: true };
+  const safePaymentStatus =
+    order.paymentStatus === 'CLAIMED_PAID' ? 'CLAIMED_PAID' : 'PAY_AT_PICKUP';
+
   const { data, error } = await supabase.rpc('place_express_order', {
     p_order_id: order.id,
     p_stall_id: order.stallId,
@@ -285,15 +282,12 @@ export async function placeOrderAtomicInSupabase(order) {
     p_quantity: order.qty || 1,
     p_routine_type: order.routineType || '5-Day Office',
     p_customizations: Array.isArray(order.customizations) ? order.customizations : [],
-    p_payment_status: order.paymentStatus || 'PAY_AT_PICKUP',
+    p_payment_status: safePaymentStatus,
   });
 
   if (error) {
     const missingRpc = error.code === 'PGRST202' || error.code === '42883';
-    if (missingRpc) {
-      await insertOrderToSupabase(order);
-      return { skipped: false, fallback: true };
-    }
+    if (missingRpc) throw makeMigrationRequiredError('place_express_order');
     throw error;
   }
 
@@ -302,6 +296,7 @@ export async function placeOrderAtomicInSupabase(order) {
 
 /**
  * Atomically cancel an unpicked order and return trays to live stock.
+ * Never falls back to an unsafe status-only update.
  */
 export async function cancelOrderAtomicInSupabase(orderId) {
   if (!supabase) return { skipped: true };
@@ -311,10 +306,7 @@ export async function cancelOrderAtomicInSupabase(orderId) {
 
   if (error) {
     const missingRpc = error.code === 'PGRST202' || error.code === '42883';
-    if (missingRpc) {
-      await syncOrderStatusToSupabase(orderId, 'CANCELLED');
-      return { skipped: false, fallback: true };
-    }
+    if (missingRpc) throw makeMigrationRequiredError('cancel_order_and_restore_stock');
     throw error;
   }
 
@@ -322,7 +314,45 @@ export async function cancelOrderAtomicInSupabase(orderId) {
 }
 
 /**
- * Record seasonal prepared vs. sold inventory logs for Next-Day Prep Forecast views.
+ * Vendor/Admin atomic UPI payment verification (records optional UTR + timestamp/verifier).
+ */
+export async function verifyOrderUpiPaymentInSupabase(orderId, utr = '') {
+  if (!supabase) return { skipped: true };
+  const { data, error } = await supabase.rpc('verify_order_upi_payment', {
+    p_order_id: orderId,
+    p_utr: String(utr || '').trim() || null,
+  });
+
+  if (error) {
+    const missingRpc = error.code === 'PGRST202' || error.code === '42883';
+    if (missingRpc) throw makeMigrationRequiredError('verify_order_upi_payment');
+    throw error;
+  }
+
+  return { skipped: false, result: data };
+}
+
+/**
+ * Atomic relative stock adjustment (for conflict-free offline queue replay).
+ */
+export async function adjustMenuStockAtomicInSupabase(itemId, delta) {
+  if (!supabase) return { skipped: true };
+  const { data, error } = await supabase.rpc('adjust_menu_stock', {
+    p_item_id: itemId,
+    p_delta: Math.trunc(Number(delta) || 0),
+  });
+
+  if (error) {
+    const missingRpc = error.code === 'PGRST202' || error.code === '42883';
+    if (missingRpc) throw makeMigrationRequiredError('adjust_menu_stock');
+    throw error;
+  }
+
+  return { skipped: false, result: data };
+}
+
+/**
+ * Record seasonal prepared vs. sold inventory logs idempotently (upsert per stall/item/day).
  */
 export async function logDailyInventoryToSupabase({
   stallId,
@@ -335,16 +365,19 @@ export async function logDailyInventoryToSupabase({
   logDate,
 }) {
   if (!supabase) return { skipped: true };
-  const { error } = await supabase.from('daily_inventory_logs').insert({
-    stall_id: stallId,
-    menu_item_id: menuItemId,
-    log_date: logDate || new Date().toISOString().slice(0, 10),
-    season,
-    weather_condition: weatherCondition,
-    prepared_qty: Math.max(0, preparedQty),
-    sold_qty: Math.max(0, soldQty),
-    unsold_saved_clearout: Math.max(0, unsoldSavedClearout),
-  });
+  const { error } = await supabase.from('daily_inventory_logs').upsert(
+    {
+      stall_id: stallId,
+      menu_item_id: menuItemId,
+      log_date: logDate || new Date().toISOString().slice(0, 10),
+      season,
+      weather_condition: weatherCondition,
+      prepared_qty: Math.max(0, preparedQty),
+      sold_qty: Math.max(0, soldQty),
+      unsold_saved_clearout: Math.max(0, unsoldSavedClearout),
+    },
+    { onConflict: 'stall_id,menu_item_id,log_date' }
+  );
   if (error) throw error;
   return { skipped: false };
 }
@@ -358,7 +391,7 @@ export async function updateOrderInSupabase(orderId, patch) {
 
 /**
  * Safely send a buyer 2-mins-away ping or direct UPI CLAIMED_PAID flag via RPC.
- * Falls back cleanly to table update in open demo mode if Migration 002 is not yet applied.
+ * Never falls back to an unsafe direct table update.
  */
 export async function sendBuyerPingInSupabase(orderId, claimPaid = false) {
   if (!supabase) return { skipped: true };
@@ -369,11 +402,7 @@ export async function sendBuyerPingInSupabase(orderId, claimPaid = false) {
 
   if (error) {
     const missingRpc = error.code === 'PGRST202' || error.code === '42883';
-    if (missingRpc) {
-      const patch = claimPaid ? { payment_status: 'CLAIMED_PAID' } : { two_mins_away: true };
-      await updateOrderInSupabase(orderId, patch);
-      return { skipped: false, fallback: true };
-    }
+    if (missingRpc) throw makeMigrationRequiredError('buyer_ping');
     throw error;
   }
 
