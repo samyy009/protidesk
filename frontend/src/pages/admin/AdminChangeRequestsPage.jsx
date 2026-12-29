@@ -75,6 +75,7 @@ export default function AdminChangeRequestsPage() {
   useEffect(() => {
     load();
     const unsub = subscribeToProtiDeskRealtime({
+      channelName: 'admin-requests-sync',
       onChangeRequestChange: () => load(true),
     });
     return () => unsub();

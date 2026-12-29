@@ -476,6 +476,17 @@ BEGIN
 EXCEPTION WHEN duplicate_object THEN NULL;
 END $$;
 
+-- Table & helper grants (RLS policies strictly restrict row access by role)
+GRANT USAGE ON SCHEMA public TO anon, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON partner_applications TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON hygiene_inspections TO authenticated;
+GRANT SELECT ON clear_out_offers TO anon, authenticated;
+GRANT INSERT, UPDATE, DELETE ON clear_out_offers TO authenticated;
+GRANT EXECUTE ON FUNCTION current_app_user_id() TO authenticated;
+GRANT EXECUTE ON FUNCTION is_admin() TO authenticated;
+GRANT EXECUTE ON FUNCTION is_approved_vendor() TO authenticated;
+GRANT EXECUTE ON FUNCTION get_my_access_profile() TO authenticated;
+
 -- Note: Create Admin accounts privately via Supabase Auth + SQL Editor:
 -- INSERT INTO users (auth_uid, email, full_name, role, partner_status)
 -- VALUES ('<auth-user-uuid>', 'admin@yourdomain.com', 'Platform Admin', 'ADMIN', 'APPROVED');

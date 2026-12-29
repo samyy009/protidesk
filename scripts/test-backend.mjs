@@ -335,6 +335,10 @@ try {
   console.log('✅ mockStalls referential & unique ID checks passed');
 
   // 6. realtimeService & weatherService
+  const topic1 = rt.createRealtimeTopic('protidesk-live-sync');
+  const topic2 = rt.createRealtimeTopic('protidesk-live-sync');
+  assert.notEqual(topic1, topic2, 'Realtime topics must stay unique across subscriptions');
+
   let rtStatus = null;
   const unsub = rt.subscribeToProtiDeskRealtime({
     onStatus: (s) => {

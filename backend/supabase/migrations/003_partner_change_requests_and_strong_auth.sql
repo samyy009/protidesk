@@ -733,6 +733,19 @@ GRANT EXECUTE ON FUNCTION public.reject_partner_change_request(UUID, TEXT) TO au
 REVOKE EXECUTE ON FUNCTION public.approve_partner_application_and_link_stall(UUID, TEXT) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.approve_partner_application_and_link_stall(UUID, TEXT) TO authenticated;
 
+-- Table-level grants (RLS enforces buyer/vendor/admin row isolation)
+GRANT USAGE ON SCHEMA public TO anon, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.partner_applications TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.hygiene_inspections TO authenticated;
+GRANT SELECT ON public.clear_out_offers TO anon, authenticated;
+GRANT INSERT, UPDATE, DELETE ON public.clear_out_offers TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.partner_change_requests TO authenticated;
+
+GRANT EXECUTE ON FUNCTION public.current_app_user_id() TO authenticated;
+GRANT EXECUTE ON FUNCTION public.is_admin() TO authenticated;
+GRANT EXECUTE ON FUNCTION public.is_approved_vendor() TO authenticated;
+GRANT EXECUTE ON FUNCTION public.get_my_access_profile() TO authenticated;
+
 -- =========================================================================
 -- 6. Realtime Publication for Partner Change Requests (idempotent)
 -- =========================================================================

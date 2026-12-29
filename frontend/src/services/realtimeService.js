@@ -1,7 +1,16 @@
 import { supabase, isSupabaseConfigured } from './supabaseClient';
 
+let channelSequence = 0;
+
+export function createRealtimeTopic(channelName = 'protidesk-live-sync') {
+  channelSequence += 1;
+  return `${channelName}-${channelSequence}`;
+}
+
 /**
- * Subscribes to Supabase Realtime changes for stalls, menu_items, orders, routine_passes, and zones.
+ * Subscribes to Supabase Realtime changes for stalls, menu_items, orders, routine_passes,
+ * zones, and partner_change_requests.
+ * Each caller receives a uniquely named channel so nested layouts never collide on `.subscribe()`.
  * Gracefully no-ops when running in local/offline mock mode.
  */
 export function subscribeToProtiDeskRealtime({
@@ -12,14 +21,17 @@ export function subscribeToProtiDeskRealtime({
   onZoneChange,
   onChangeRequestChange,
   onStatus,
+  channelName,
 } = {}) {
   if (!isSupabaseConfigured || !supabase) {
     if (onStatus) onStatus('LOCAL');
     return () => {};
   }
 
+  const topic = createRealtimeTopic(channelName || 'protidesk-live-sync');
+
   const channel = supabase
-    .channel('protidesk-live-sync')
+    .channel(topic)
     .on(
       'postgres_changes',
       { event: '*', schema: 'public', table: 'stalls' },

@@ -115,6 +115,7 @@ export default function PartnerLayout({ partnerUser, onLogoutComplete }) {
       }
     };
     const unsub = subscribeToProtiDeskRealtime({
+      channelName: 'partner-hub-sync',
       onChangeRequestChange: reloadIfOwnStall,
       onStallChange: reloadIfOwnStall,
       onMenuItemChange: reloadIfOwnStall,
