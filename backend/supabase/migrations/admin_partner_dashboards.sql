@@ -83,21 +83,25 @@ ALTER TABLE orders
   ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT NOW();
 
 -- Widen orders status check constraint safely to support Partner & Admin workflows
+ALTER TABLE public.orders
+  DROP CONSTRAINT IF EXISTS orders_status_check;
+
 DO $$
 DECLARE
-  cname TEXT;
+  rec RECORD;
 BEGIN
-  SELECT conname INTO cname
-  FROM pg_constraint
-  WHERE conrelid = 'orders'::regclass
-    AND contype = 'c'
-    AND pg_get_constraintdef(oid) LIKE '%status%';
-  IF cname IS NOT NULL THEN
-    EXECUTE format('ALTER TABLE orders DROP CONSTRAINT %I', cname);
-  END IF;
+  FOR rec IN
+    SELECT conname
+    FROM pg_constraint
+    WHERE conrelid = 'public.orders'::regclass
+      AND contype = 'c'
+      AND pg_get_constraintdef(oid) ~* '\mstatus\M'
+  LOOP
+    EXECUTE format('ALTER TABLE public.orders DROP CONSTRAINT IF EXISTS %I', rec.conname);
+  END LOOP;
 END $$;
 
-ALTER TABLE orders
+ALTER TABLE public.orders
   ADD CONSTRAINT orders_status_check
   CHECK (status IN ('NEW', 'ACCEPTED', 'PREPPING', 'READY', 'PICKED_UP', 'COMPLETED', 'CANCELLED'));
 

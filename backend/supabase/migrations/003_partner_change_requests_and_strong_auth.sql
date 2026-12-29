@@ -265,6 +265,44 @@ CREATE POLICY "clear_out_admin_write" ON public.clear_out_offers
   USING ((SELECT public.is_admin()))
   WITH CHECK ((SELECT public.is_admin()));
 
+-- Tighten menu_items RLS: direct INSERT/DELETE restricted to Admin/RPC; approved vendors update stock only
+DROP POLICY IF EXISTS "menu_vendor_write" ON public.menu_items;
+DROP POLICY IF EXISTS "menu_admin_insert" ON public.menu_items;
+CREATE POLICY "menu_admin_insert" ON public.menu_items
+  FOR INSERT
+  WITH CHECK ((SELECT public.is_admin()));
+
+DROP POLICY IF EXISTS "menu_admin_delete" ON public.menu_items;
+CREATE POLICY "menu_admin_delete" ON public.menu_items
+  FOR DELETE
+  USING ((SELECT public.is_admin()));
+
+DROP POLICY IF EXISTS "menu_vendor_or_admin_update" ON public.menu_items;
+CREATE POLICY "menu_vendor_or_admin_update" ON public.menu_items
+  FOR UPDATE
+  USING (
+    (SELECT public.is_admin())
+    OR (
+      (SELECT public.is_approved_vendor())
+      AND EXISTS (
+        SELECT 1 FROM public.stalls s
+        WHERE s.id = menu_items.stall_id
+          AND s.vendor_id = (SELECT public.current_app_user_id())
+      )
+    )
+  )
+  WITH CHECK (
+    (SELECT public.is_admin())
+    OR (
+      (SELECT public.is_approved_vendor())
+      AND EXISTS (
+        SELECT 1 FROM public.stalls s
+        WHERE s.id = menu_items.stall_id
+          AND s.vendor_id = (SELECT public.current_app_user_id())
+      )
+    )
+  );
+
 -- =========================================================================
 -- 4. Atomic Admin RPCs: Approve & Reject Partner Change Requests
 -- =========================================================================

@@ -1,18 +1,17 @@
 -- ProtiDesk Role Assignment & Starter Account Confirmation (No hardcoded passwords in Git)
 -- Run AFTER:
---   1) Creating the Admin & Food Partner users in Supabase Auth:
---      - Either run: node scripts/provision-auth-accounts.mjs --admin-email YOUR_ADMIN_EMAIL --partner-email YOUR_PARTNER_EMAIL
---      - Or create admin@protidesk.in & partner@protidesk.in in Supabase Dashboard -> Authentication -> Users -> Add user
---        (check "Auto Confirm User" and paste the strong passwords from `.credentials.local`).
+--   1) Creating admin@protidesk.in & partner@protidesk.in in Supabase Auth (or your custom emails)
 --   2) Running schema.sql + admin_partner_dashboards.sql + 003_partner_change_requests_and_strong_auth.sql
 --
 -- If you used custom emails instead of admin@protidesk.in / partner@protidesk.in,
--- edit the two email literals in the DO block below before clicking Run.
+-- edit the two email literals below before clicking Run.
 
 DO $$
 DECLARE
   v_admin_email   TEXT := 'admin@protidesk.in';
   v_partner_email TEXT := 'partner@protidesk.in';
+  v_admin_au_id   UUID;
+  v_partner_au_id UUID;
   v_partner_uid   UUID;
 BEGIN
   -- 1. Confirm emails cleanly
@@ -23,44 +22,66 @@ BEGIN
   WHERE LOWER(email) IN (LOWER(v_admin_email), LOWER(v_partner_email));
 
   -- 2. Promote Admin in public.users
-  INSERT INTO public.users (auth_uid, email, full_name, phone, role, partner_status, is_suspended)
-  SELECT
-    au.id,
-    au.email,
-    COALESCE(au.raw_user_meta_data->>'full_name', 'ProtiDesk Platform Admin'),
-    COALESCE(au.raw_user_meta_data->>'phone', '9900000001'),
-    'ADMIN',
-    'APPROVED',
-    FALSE
-  FROM auth.users au
-  WHERE LOWER(au.email) = LOWER(v_admin_email)
-  ON CONFLICT (auth_uid) DO UPDATE
-  SET
-    role = 'ADMIN',
-    partner_status = 'APPROVED',
-    is_suspended = FALSE,
-    email = EXCLUDED.email,
-    full_name = COALESCE(public.users.full_name, EXCLUDED.full_name);
+  SELECT id INTO v_admin_au_id
+  FROM auth.users
+  WHERE LOWER(email) = LOWER(v_admin_email)
+  LIMIT 1;
+
+  IF v_admin_au_id IS NOT NULL THEN
+    UPDATE public.users
+    SET
+      auth_uid = COALESCE(auth_uid, v_admin_au_id),
+      role = 'ADMIN',
+      partner_status = 'APPROVED',
+      is_suspended = FALSE,
+      email = v_admin_email,
+      full_name = COALESCE(full_name, 'ProtiDesk Platform Admin')
+    WHERE auth_uid = v_admin_au_id OR LOWER(email) = LOWER(v_admin_email);
+
+    IF NOT FOUND THEN
+      INSERT INTO public.users (auth_uid, email, full_name, phone, role, partner_status, is_suspended)
+      VALUES (
+        v_admin_au_id,
+        v_admin_email,
+        'ProtiDesk Platform Admin',
+        CASE WHEN EXISTS (SELECT 1 FROM public.users WHERE phone = '9900000001') THEN NULL ELSE '9900000001' END,
+        'ADMIN',
+        'APPROVED',
+        FALSE
+      );
+    END IF;
+  END IF;
 
   -- 3. Promote Food Partner in public.users
-  INSERT INTO public.users (auth_uid, email, full_name, phone, role, partner_status, is_suspended)
-  SELECT
-    au.id,
-    au.email,
-    COALESCE(au.raw_user_meta_data->>'full_name', 'Raju Patel'),
-    COALESCE(au.raw_user_meta_data->>'phone', '919000000001'),
-    'VENDOR',
-    'APPROVED',
-    FALSE
-  FROM auth.users au
-  WHERE LOWER(au.email) = LOWER(v_partner_email)
-  ON CONFLICT (auth_uid) DO UPDATE
-  SET
-    role = 'VENDOR',
-    partner_status = 'APPROVED',
-    is_suspended = FALSE,
-    email = EXCLUDED.email,
-    full_name = COALESCE(public.users.full_name, EXCLUDED.full_name);
+  SELECT id INTO v_partner_au_id
+  FROM auth.users
+  WHERE LOWER(email) = LOWER(v_partner_email)
+  LIMIT 1;
+
+  IF v_partner_au_id IS NOT NULL THEN
+    UPDATE public.users
+    SET
+      auth_uid = COALESCE(auth_uid, v_partner_au_id),
+      role = 'VENDOR',
+      partner_status = 'APPROVED',
+      is_suspended = FALSE,
+      email = v_partner_email,
+      full_name = COALESCE(full_name, 'Raju Patel')
+    WHERE auth_uid = v_partner_au_id OR LOWER(email) = LOWER(v_partner_email);
+
+    IF NOT FOUND THEN
+      INSERT INTO public.users (auth_uid, email, full_name, phone, role, partner_status, is_suspended)
+      VALUES (
+        v_partner_au_id,
+        v_partner_email,
+        'Raju Patel',
+        CASE WHEN EXISTS (SELECT 1 FROM public.users WHERE phone = '919000000001') THEN NULL ELSE '919000000001' END,
+        'VENDOR',
+        'APPROVED',
+        FALSE
+      );
+    END IF;
+  END IF;
 
   SELECT id INTO v_partner_uid
   FROM public.users
