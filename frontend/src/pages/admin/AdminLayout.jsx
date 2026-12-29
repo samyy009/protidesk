@@ -90,6 +90,8 @@ export default function AdminLayout({ adminUser, onLogoutComplete }) {
     const unsub = subscribeToProtiDeskRealtime({
       channelName: 'admin-layout-badges',
       onChangeRequestChange: refreshBadges,
+      onPartnerAppChange: refreshBadges,
+      onHygieneChange: refreshBadges,
     });
     return () => {
       active = false;

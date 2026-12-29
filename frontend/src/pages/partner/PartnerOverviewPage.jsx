@@ -10,6 +10,7 @@ import {
 import { DataStateNotice } from '../../components/dashboard/DataStateNotice';
 import {
   formatINR,
+  getIstDateKey,
   normalizeOrderStatus,
   updatePartnerStall,
 } from '../../services/dashboardService';
@@ -61,11 +62,10 @@ export default function PartnerOverviewPage() {
     return () => setHeaderActions?.(null);
   }, [stall.is_open, stall.emergency_closed, toggling, setHeaderActions]);
 
-  const todayStart = new Date();
-  todayStart.setHours(0, 0, 0, 0);
+  const todayKey = getIstDateKey();
 
   const todayOrders = bundle.orders.filter(
-    (o) => new Date(o.created_at) >= todayStart && o.status !== 'CANCELLED'
+    (o) => getIstDateKey(o.created_at) === todayKey && o.status !== 'CANCELLED'
   );
   const todayRevenue = todayOrders.reduce(
     (sum, o) => sum + (Number(o.unit_price_inr) || 0) * (Number(o.quantity) || 1),
@@ -78,16 +78,16 @@ export default function PartnerOverviewPage() {
   );
   const activeClearOutCount = bundle.clearOutOffers.filter((c) => c.is_active).length;
 
-  // 7-day sales bars
+  // 7-day sales bars (IST calendar dates)
   const days = [];
   for (let i = 6; i >= 0; i--) {
     const d = new Date();
     d.setDate(d.getDate() - i);
-    const key = d.toISOString().slice(0, 10);
-    const label = i === 0 ? 'Today' : d.toLocaleDateString('en-IN', { weekday: 'short' });
+    const key = getIstDateKey(d);
+    const label = i === 0 ? 'Today' : d.toLocaleDateString('en-IN', { weekday: 'short', timeZone: 'Asia/Kolkata' });
     const rev = bundle.orders
       .filter(
-        (o) => String(o.created_at || '').slice(0, 10) === key && o.status !== 'CANCELLED'
+        (o) => getIstDateKey(o.created_at) === key && o.status !== 'CANCELLED'
       )
       .reduce((sum, o) => sum + (Number(o.unit_price_inr) || 0) * (Number(o.quantity) || 1), 0);
     days.push({ key, label, rev });

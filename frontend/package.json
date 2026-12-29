@@ -14,7 +14,6 @@
     "ship": "powershell -ExecutionPolicy Bypass -File ../scripts/git-ship.ps1"
   },
   "dependencies": {
-    "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.120.1",
     "leaflet": "^1.9.4",
     "lucide-react": "^0.460.0",

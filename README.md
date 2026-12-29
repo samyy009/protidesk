@@ -62,7 +62,13 @@ node ../scripts/test-backend.mjs
    - Adds RPC functions: `get_nearby_stalls`, `handle_rain_rollover` (once-daily IST guard), `place_express_order`, `cancel_order_and_restore_stock`, and `buyer_ping`
    - Enables Row Level Security (RLS) policies and Realtime publication on `stalls`, `menu_items`, `orders`, `routine_passes`, and `zones`
    - *(Upgrading an already-seeded DB? Run [`backend/supabase/migrations/002_indexes_and_atomic_orders.sql`](backend/supabase/migrations/002_indexes_and_atomic_orders.sql) and [`backend/supabase/migrations/admin_partner_dashboards.sql`](backend/supabase/migrations/admin_partner_dashboards.sql)!)*
-3. *(Optional)* Run [`backend/supabase/migrations/automations.sql`](backend/supabase/migrations/automations.sql) for `v_next_day_prep_forecast` and Dead-Man's Switch SQL helpers.
+3. *(Recommended — Full Admin, Partner Change Approval & Security Hardening)* Run in this exact order in **Supabase SQL Editor**:
+   - [`backend/supabase/migrations/admin_partner_dashboards.sql`](backend/supabase/migrations/admin_partner_dashboards.sql)
+   - [`backend/supabase/migrations/003_partner_change_requests_and_strong_auth.sql`](backend/supabase/migrations/003_partner_change_requests_and_strong_auth.sql)
+   - Run `node scripts/provision-auth-accounts.mjs` locally (writes strong >=18-char passwords to gitignored `.credentials.local`), OR create your Admin & Partner users manually in Supabase Dashboard → **Authentication → Users**
+   - [`backend/supabase/migrations/004_promote_starter_admin_and_partner.sql`](backend/supabase/migrations/004_promote_starter_admin_and_partner.sql)
+   - [`backend/supabase/migrations/005_security_guards_and_rls_hardening.sql`](backend/supabase/migrations/005_security_guards_and_rls_hardening.sql) (order transition/column guards, `clear_out_active` lock, RPC bounds validation, cached InitPlan RLS, email-confirmed partner signup trigger)
+   - [`backend/supabase/migrations/automations.sql`](backend/supabase/migrations/automations.sql) (for `v_next_day_prep_forecast` and Dead-Man's Switch SQL helpers)
 4. *(Optional)* Run [`backend/supabase/seed.sql`](backend/supabase/seed.sql) to preload 3 sample stalls and 1 zone into PostgreSQL for multi-phone testing.
 5. *(Only for open multi-phone pilot testing without Auth login)* Run [`backend/supabase/dev_demo_rls.sql`](backend/supabase/dev_demo_rls.sql), and re-run `schema.sql` before public production launch.
 6. Copy `frontend/.env.example` to `frontend/.env` and fill in your Supabase keys:
@@ -75,9 +81,9 @@ node ../scripts/test-backend.mjs
 *(If `.env` is left empty, the entire app stays 100% functional using `localStorage` fallback!)*
 
 ### Automated Keep-Alive & GitHub Actions (₹0)
-- **Supabase Keep-Alive (`supabase-keepalive.yml`):** Add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in GitHub → **Settings → Secrets and variables → Actions** to ping your DB every 3 days (prevents 7-day free-tier auto-pause) + daily morning check. Run locally anytime via `npm run db:health`.
+- **Supabase Keep-Alive (`supabase-keepalive.yml`):** Add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in GitHub → **Settings → Secrets and variables → Actions** to ping your DB every 3 days (prevents 7-day free-tier auto-pause) + daily morning check. *(Note: `REQUIRE_SUPABASE_SECRETS` defaults to `'false'` until you add those secrets; flip it to `'true'` once configured so missing secrets fail loudly instead of passing silently.)* Run locally anytime via `npm run db:health`.
 - **Automated PR Rules (`pr-automation.yml`):** Validates `### Changes Made` & `### Testing`, auto-assigns reviewer (`@samyy009` ↔ `@NandeeshMN`), and auto-labels PRs (`frontend` / `backend` / `automation`).
-- **1-Command Ship (`npm run ship`):** Runs `git status` → stash/pull `main` → `feature/<task>` → `npm run build` → commit → push → opens pre-filled PR.
+- **1-Command Ship (`npm run ship`):** Runs `git status` → stash/pull `main` → `feature/<task>` → `verify-schema.mjs` + `test-backend.mjs` + `npm run build` → commit → push → opens pre-filled PR.
 
 ---
 

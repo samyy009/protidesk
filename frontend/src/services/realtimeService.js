@@ -20,6 +20,8 @@ export function subscribeToProtiDeskRealtime({
   onPassChange,
   onZoneChange,
   onChangeRequestChange,
+  onPartnerAppChange,
+  onHygieneChange,
   onStatus,
   channelName,
 } = {}) {
@@ -61,6 +63,16 @@ export function subscribeToProtiDeskRealtime({
       'postgres_changes',
       { event: '*', schema: 'public', table: 'partner_change_requests' },
       (payload) => onChangeRequestChange && onChangeRequestChange(payload)
+    )
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'partner_applications' },
+      (payload) => onPartnerAppChange && onPartnerAppChange(payload)
+    )
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'hygiene_inspections' },
+      (payload) => onHygieneChange && onHygieneChange(payload)
     )
     .subscribe((status) => {
       if (!onStatus) return;

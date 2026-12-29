@@ -75,8 +75,11 @@ export default function PartnerClearOutPage() {
     setErrorMsg('');
     setInfoMsg('');
     try {
-      const original = Math.max(1, Number(form.original_price_inr) || 0);
-      const discounted = Math.max(1, Number(form.discount_price_inr) || 0);
+      const original = Math.round(Number(form.original_price_inr) || 0);
+      const discounted = Math.round(Number(form.discount_price_inr) || 0);
+      if (original < 2 || discounted < 1 || discounted >= original) {
+        throw new Error('Clear-Out price must be lower than the original price and at least ₹1.');
+      }
       const proposed = {
         menu_item_id: form.menu_item_id || null,
         item_name: form.item_name.trim(),

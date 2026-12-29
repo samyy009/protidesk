@@ -109,7 +109,7 @@ async function hashLocalSecret(secret = '') {
 }
 
 async function verifyLocalSecret(stored, candidate = '') {
-  if (!stored) return true;
+  if (!stored || !candidate) return false;
   if (stored.startsWith('sha256:')) {
     return (await hashLocalSecret(candidate)) === stored;
   }
@@ -180,17 +180,11 @@ export async function registerBuyerAccount({
       createdAt: new Date().toISOString(),
     };
 
-    // Also mirror metadata locally for offline display
+    // Do not persist passwordless Supabase accounts into local password-login fallback
     const existing = getLocalAccounts().filter(
-      (a) => normalizeIdentifier(a.email) !== cleanEmail
+      (a) => a.authSource !== 'SUPABASE' && normalizeIdentifier(a.email) !== cleanEmail
     );
-    saveLocalAccounts([
-      {
-        ...sessionUser,
-        passwordHash: undefined,
-      },
-      ...existing,
-    ]);
+    saveLocalAccounts(existing);
 
     return {
       user: sessionUser,
@@ -326,8 +320,10 @@ export async function loginAccount({ identifier, password, rememberMe = true }) 
     };
   }
 
-  // 2. Check local registered buyer accounts
-  const accounts = getLocalAccounts();
+  // 2. Check local registered buyer accounts (never match passwordless Supabase mirrors)
+  const accounts = getLocalAccounts().filter(
+    (a) => a.authSource !== 'SUPABASE' && a.mode !== 'SUPABASE'
+  );
   const matched = accounts.find(
     (a) =>
       normalizeIdentifier(a.phone) === normId ||
@@ -338,7 +334,7 @@ export async function loginAccount({ identifier, password, rememberMe = true }) 
     throw new Error('No account found with that mobile number or email. Please create an account first.');
   }
 
-  if (matched.password && !(await verifyLocalSecret(matched.password, password))) {
+  if (!(await verifyLocalSecret(matched.password, password))) {
     throw new Error('Incorrect password. Please check and try again.');
   }
 
@@ -622,6 +618,7 @@ export async function registerPartnerApplication({
           phone: cleanPhone,
           area: cleanArea,
           business_name: cleanBusiness,
+          fssai_number: cleanFssai || null,
         },
       },
     });

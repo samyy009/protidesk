@@ -123,6 +123,14 @@ export default function AdminOverviewPage() {
         />
       )}
 
+      {data.partialErrors?.length > 0 && (
+        <DataStateNotice
+          type="error"
+          title="Some overview metrics could not load"
+          description={data.partialErrors.join(' · ')}
+        />
+      )}
+
       {/* 6 Summary KPI Cards */}
       <section aria-label="Key metrics" className="grid grid-cols-1 gap-gutter-md sm:grid-cols-2 lg:grid-cols-3">
         {kpis.map((card) => {

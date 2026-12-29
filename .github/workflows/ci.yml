@@ -36,8 +36,8 @@ jobs:
 
       - name: Security & Syntax Check (no .env committed)
         run: |
-          if [ -n "$(git ls-files .env .env.local ../.env ../.env.local)" ]; then
-            echo "ERROR: .env secrets file was committed!"
+          if [ -n "$(git ls-files .env .env.local ../.env ../.env.local ../.credentials.local ../backend/.env)" ]; then
+            echo "ERROR: secret/env file was committed!"
             exit 1
           fi
           node --check ../scripts/db-healthcheck.mjs
@@ -53,6 +53,8 @@ jobs:
           test -f dist/manifest.json
           test -f dist/sw.js
           test -f dist/_redirects
+          test -f dist/icons/icon-192.png
+          test -f dist/icons/icon-512.png
           test -f dist/icons/icon-192.svg
           test -f dist/icons/icon-512.svg
           echo "All ProtiDesk production artifacts verified."

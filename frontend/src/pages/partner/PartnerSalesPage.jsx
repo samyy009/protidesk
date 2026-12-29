@@ -1,14 +1,17 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import { Download, Landmark, ReceiptText } from 'lucide-react';
 import { downloadCsv } from '../../utils/csv';
 import { EmptyStateCard } from '../../components/dashboard/DataStateNotice';
-import { formatDateTime, formatINR } from '../../services/dashboardService';
+import { formatDateTime, formatINR, getIstDateKey } from '../../services/dashboardService';
 
 export default function PartnerSalesPage() {
   const { stall, bundle, setHeaderActions } = useOutletContext();
 
-  const validOrders = bundle.orders.filter((o) => o.status !== 'CANCELLED');
+  const validOrders = useMemo(
+    () => bundle.orders.filter((o) => o.status !== 'CANCELLED'),
+    [bundle.orders]
+  );
   const now = new Date();
   const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const weekStart = new Date(todayStart);
@@ -29,7 +32,7 @@ export default function PartnerSalesPage() {
       <button
         type="button"
         onClick={() => {
-          const today = new Date().toISOString().slice(0, 10);
+          const today = getIstDateKey();
           downloadCsv(
             `protidesk-partner-sales-${stall.id}-${today}.csv`,
             ['Order Code', 'Date', 'Item', 'Qty', 'Method', 'Amount (INR)', 'Status'],
@@ -50,7 +53,7 @@ export default function PartnerSalesPage() {
       </button>
     );
     return () => setHeaderActions?.(null);
-  }, [stall.id, validOrders.length, setHeaderActions]);
+  }, [stall.id, validOrders, setHeaderActions]);
 
   return (
     <>

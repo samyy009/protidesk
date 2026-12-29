@@ -1,11 +1,31 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import { Database, Lock, ShieldCheck, User } from 'lucide-react';
 import StrongPasswordCard from '../../components/dashboard/StrongPasswordCard';
+import { fetchPartnerChangeRequests } from '../../services/dashboardService';
 import { isSupabaseConfigured } from '../../services/supabaseClient';
 
 export default function AdminSettingsPage() {
   const { adminUser } = useOutletContext() || {};
+  const [approvalStatus, setApprovalStatus] = useState(
+    isSupabaseConfigured ? 'Checking...' : 'Local Only'
+  );
+
+  useEffect(() => {
+    if (!isSupabaseConfigured) return;
+    let active = true;
+    fetchPartnerChangeRequests()
+      .then((res) => {
+        if (!active) return;
+        setApprovalStatus(res.migrationMissing ? 'Migration Pending' : 'Enforced in RLS');
+      })
+      .catch(() => {
+        if (active) setApprovalStatus('Check Failed');
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   return (
     <div className="grid grid-cols-1 gap-gutter-lg lg:grid-cols-2">
@@ -90,7 +110,9 @@ export default function AdminSettingsPage() {
             <span className="font-body text-body-md text-light-on-surface">
               Partner Change Approval Lock
             </span>
-            <span className="badge-stitch-success">Enforced in RLS</span>
+            <span className={approvalStatus === 'Enforced in RLS' ? 'badge-stitch-success' : 'badge-stitch-warning'}>
+              {approvalStatus}
+            </span>
           </li>
         </ul>
       </section>

@@ -9,6 +9,7 @@ import {
   formatDateTime,
   formatINR,
   normalizeOrderStatus,
+  rejectPartnerOrderAtomic,
   updatePartnerOrderStatus,
 } from '../../services/dashboardService';
 
@@ -36,7 +37,7 @@ function badgeStyle(label) {
 }
 
 export default function PartnerOrdersPage() {
-  const { stall, bundle, setBundle, setHeaderActions } = useOutletContext();
+  const { stall, bundle, setBundle, reload, setHeaderActions } = useOutletContext();
   const [activeTab, setActiveTab] = useState('All Orders');
   const [query, setQuery] = useState('');
   const [busyId, setBusyId] = useState(null);
@@ -74,11 +75,40 @@ export default function PartnerOrdersPage() {
     });
   }, [bundle.orders, activeTab, query]);
 
-  const handleTransition = async (orderId, nextDbStatus) => {
+  const batchSummary = useMemo(() => {
+    const groups = new Map();
+    bundle.orders
+      .filter((o) => !['PICKED_UP', 'COMPLETED', 'CANCELLED'].includes(String(o.status).toUpperCase()))
+      .forEach((o) => {
+        const slot = o.slot_time || 'Unscheduled';
+        if (!groups.has(slot)) groups.set(slot, { slot, totalQty: 0, items: new Map() });
+        const g = groups.get(slot);
+        const qty = Number(o.quantity) || 1;
+        g.totalQty += qty;
+        const modLabel =
+          Array.isArray(o.customizations) && o.customizations.length > 0
+            ? ` (${o.customizations.join(', ')})`
+            : '';
+        const key = `${o.item_name}${modLabel}`;
+        g.items.set(key, (g.items.get(key) || 0) + qty);
+      });
+    return [...groups.values()].sort((a, b) => a.slot.localeCompare(b.slot));
+  }, [bundle.orders]);
+
+  const handleTransition = async (orderId, nextDbStatus, currentStatus) => {
     setBusyId(orderId);
     setErrorMsg('');
     try {
-      const updated = await updatePartnerOrderStatus(orderId, nextDbStatus);
+      if (nextDbStatus === 'CANCELLED') {
+        const res = await rejectPartnerOrderAtomic(orderId);
+        setBundle((prev) => ({
+          ...prev,
+          orders: prev.orders.map((o) => (o.id === orderId ? { ...o, status: 'CANCELLED' } : o)),
+        }));
+        if (res?.restored_qty > 0 && reload) await reload();
+        return;
+      }
+      const updated = await updatePartnerOrderStatus(orderId, nextDbStatus, currentStatus);
       setBundle((prev) => ({
         ...prev,
         orders: prev.orders.map((o) => (o.id === orderId ? { ...o, ...updated } : o)),
@@ -93,6 +123,35 @@ export default function PartnerOrdersPage() {
   return (
     <>
       {errorMsg && <DataStateNotice type="error" title="Update failed" description={errorMsg} />}
+
+      {/* Batch-Prep Summary by Pickup Slot */}
+      {batchSummary.length > 0 && (
+        <section className="rounded-lg border border-light-primary/25 bg-fresh-tint/45 p-gutter-md">
+          <p className="mb-2 font-label text-label-md uppercase tracking-wide text-light-primary">
+            Batch-Prep Summary (Active Slots)
+          </p>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {batchSummary.map((slotGroup) => (
+              <div
+                key={slotGroup.slot}
+                className="rounded-md bg-light-surface-container-lowest p-3 shadow-sm"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="font-mono text-mono-sm font-semibold text-light-on-surface">
+                    {slotGroup.slot}
+                  </span>
+                  <span className="rounded-full bg-fresh-tint px-2 py-0.5 font-label text-label-sm text-light-primary tabular-nums">
+                    {slotGroup.totalQty} tray{slotGroup.totalQty === 1 ? '' : 's'}
+                  </span>
+                </div>
+                <p className="mt-1 font-body text-body-sm text-light-on-surface-variant">
+                  {[...slotGroup.items.entries()].map(([name, qty]) => `${qty}× ${name}`).join(' · ')}
+                </p>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Filter Tabs & Search */}
       <div className="flex flex-col justify-between gap-gutter-md md:flex-row md:items-center">
@@ -211,15 +270,15 @@ export default function PartnerOrdersPage() {
                         <button
                           type="button"
                           disabled={busyId === ord.id}
-                          onClick={() => handleTransition(ord.id, 'CANCELLED')}
+                          onClick={() => handleTransition(ord.id, 'CANCELLED', ord.status)}
                           className="rounded-full border border-light-error px-3 py-1.5 font-label text-label-md text-light-error hover:bg-light-error-container/30 disabled:opacity-50"
                         >
-                          Reject
+                          Reject &amp; Restore
                         </button>
                         <button
                           type="button"
                           disabled={busyId === ord.id}
-                          onClick={() => handleTransition(ord.id, 'ACCEPTED')}
+                          onClick={() => handleTransition(ord.id, 'ACCEPTED', ord.status)}
                           className="rounded-full bg-light-primary px-4 py-1.5 font-label text-label-md text-light-on-primary hover:opacity-90 disabled:opacity-50"
                         >
                           Accept
@@ -230,7 +289,7 @@ export default function PartnerOrdersPage() {
                       <button
                         type="button"
                         disabled={busyId === ord.id}
-                        onClick={() => handleTransition(ord.id, 'PREPPING')}
+                        onClick={() => handleTransition(ord.id, 'PREPPING', ord.status)}
                         className="rounded-full bg-light-primary px-4 py-1.5 font-label text-label-md text-light-on-primary hover:opacity-90 disabled:opacity-50"
                       >
                         Start Preparing
@@ -240,7 +299,7 @@ export default function PartnerOrdersPage() {
                       <button
                         type="button"
                         disabled={busyId === ord.id}
-                        onClick={() => handleTransition(ord.id, 'READY')}
+                        onClick={() => handleTransition(ord.id, 'READY', ord.status)}
                         className="rounded-full bg-light-primary px-4 py-1.5 font-label text-label-md text-light-on-primary hover:opacity-90 disabled:opacity-50"
                       >
                         Mark Ready
@@ -250,7 +309,7 @@ export default function PartnerOrdersPage() {
                       <button
                         type="button"
                         disabled={busyId === ord.id}
-                        onClick={() => handleTransition(ord.id, 'PICKED_UP')}
+                        onClick={() => handleTransition(ord.id, 'PICKED_UP', ord.status)}
                         className="rounded-full bg-light-primary px-4 py-1.5 font-label text-label-md text-light-on-primary hover:opacity-90 disabled:opacity-50"
                       >
                         Complete Pickup

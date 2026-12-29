@@ -142,18 +142,47 @@ try {
     /too weak/i
   );
 
-  // dashboardService change-request exports
+  // Verify hashless local record is rejected (no empty-secret bypass)
+  storedAccounts.push({
+    id: 'no-hash-1',
+    phone: '9000000088',
+    email: 'nohash@protidesk.in',
+    role: 'BUYER',
+  });
+  globalThis.localStorage.setItem(
+    'protidesk_buyer_accounts_v1',
+    JSON.stringify(storedAccounts)
+  );
+  await assert.rejects(
+    () => auth.loginAccount({ identifier: '9000000088', password: 'any-password' }),
+    /Incorrect password/
+  );
+
+  // dashboardService change-request, IST date helpers & transition guard checks
   for (const fn of [
     'submitPartnerChangeRequest',
     'fetchPartnerChangeRequests',
     'cancelPartnerChangeRequest',
     'approvePartnerChangeRequest',
     'rejectPartnerChangeRequest',
+    'rejectPartnerOrderAtomic',
+    'archiveAndResetMorningStock',
   ]) {
     assert.equal(typeof dash[fn], 'function', `Missing dashboardService.${fn}`);
   }
   assert.ok(dash.CHANGE_REQUEST_LABELS.MENU_ADD);
   assert.ok(dash.CHANGE_REQUEST_LABELS.STALL_LOCATION);
+  assert.equal(dash.getIstDateKey('2026-12-28T20:00:00.000Z'), '2026-12-29'); // 01:30 AM IST next day
+  const bounds = dash.getIstDayBoundsUtc('2026-12-29');
+  assert.equal(bounds.startIso, '2026-12-28T18:30:00.000Z');
+  assert.equal(bounds.endIso, '2026-12-29T18:29:59.999Z');
+  assert.equal(dash.validateOrderTransition('NEW', 'ACCEPTED'), true);
+  assert.equal(dash.validateOrderTransition('READY', 'NEW'), false);
+  assert.equal(dash.validateOrderTransition('CANCELLED', 'READY'), false);
+  assert.equal(dash.validateOrderTransition('PICKED_UP', 'CANCELLED'), false);
+  assert.equal(dash.detectCurrentSeason(new Date(2026, 6, 15)), 'MONSOON');
+  assert.equal(dash.detectCurrentSeason(new Date(2026, 11, 15)), 'WINTER');
+  assert.equal(dash.detectCurrentSeason(new Date(2026, 3, 15)), 'SUMMER');
   console.log('✅ authService & change-request workflow tests passed');
 
   // 2. offlineSync: retry, mid-flush preservation (@Lz020316), & concurrency lock
@@ -347,6 +376,8 @@ try {
     uuidStalls[0].id
   );
   assert.equal(catalogMod.resolveStallById(uuidStalls, 'missing-id'), null);
+  assert.equal(catalogMod.getItemImage({ name: 'Whole-Wheat Egg Wrap' }), '/images/food_egg_wrap.jpg');
+  assert.equal(catalogMod.getItemImage({ name: 'Roasted Makhana & Chana' }), '/images/food_makhana_snack.jpg');
 
   const topic1 = rt.createRealtimeTopic('protidesk-live-sync');
   const topic2 = rt.createRealtimeTopic('protidesk-live-sync');

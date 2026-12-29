@@ -19,6 +19,11 @@ const approvalMigrationPath = path.join(
   'migrations',
   '003_partner_change_requests_and_strong_auth.sql'
 );
+const hardeningMigrationPath = path.join(
+  supabaseDir,
+  'migrations',
+  '005_security_guards_and_rls_hardening.sql'
+);
 const automationsPath = path.join(supabaseDir, 'migrations', 'automations.sql');
 
 if (!fs.existsSync(schemaPath)) {
@@ -73,6 +78,7 @@ for (const [name, p] of [
   ['backend/supabase/migrations/002_indexes_and_atomic_orders.sql', migrationPath],
   ['backend/supabase/migrations/admin_partner_dashboards.sql', dashboardMigrationPath],
   ['backend/supabase/migrations/003_partner_change_requests_and_strong_auth.sql', approvalMigrationPath],
+  ['backend/supabase/migrations/005_security_guards_and_rls_hardening.sql', hardeningMigrationPath],
   ['backend/supabase/migrations/automations.sql', automationsPath],
 ]) {
   if (!fs.existsSync(p)) {
@@ -115,7 +121,27 @@ if (missingApproval.length > 0) {
   process.exit(1);
 }
 
+const hardeningSql = fs.readFileSync(hardeningMigrationPath, 'utf8');
+const hardeningChecks = [
+  { label: 'trigger guard_order_update', regex: /CREATE\s+TRIGGER\s+guard_order_update\b/i },
+  { label: 'clear_out_active guard in stall trigger', regex: /clear_out_active\s+IS\s+DISTINCT\s+FROM/i },
+  { label: 'WITH CHECK on orders_buyer_or_vendor_update', regex: /CREATE\s+POLICY\s+"orders_buyer_or_vendor_update"[\s\S]*?WITH\s+CHECK/i },
+  { label: 'FK index idx_partner_apps_reviewed_by', regex: /idx_partner_apps_reviewed_by/i },
+  { label: 'FK index idx_clear_out_menu_item_id', regex: /idx_clear_out_menu_item_id/i },
+  { label: 'INVALID_DISCOUNT check', regex: /INVALID_DISCOUNT/i },
+  { label: 'INVALID_COORDS check', regex: /INVALID_COORDS/i },
+  { label: 'REVOKE guard_order_update execute', regex: /REVOKE\s+EXECUTE\s+ON\s+FUNCTION\s+public\.guard_order_update/i },
+];
+const missingHardening = hardeningChecks.filter((rule) => !rule.regex.test(hardeningSql));
+if (missingHardening.length > 0) {
+  console.error('❌ backend/supabase/migrations/005_security_guards_and_rls_hardening.sql failed integrity check:');
+  for (const m of missingHardening) {
+    console.error(`   - Missing ${m.label}`);
+  }
+  process.exit(1);
+}
+
 const lineCount = schemaSql.split(/\r?\n/).length;
 console.log(
-  `✅ Schema integrity OK: backend/supabase/schema.sql (${lineCount} lines, 7 tables, strict triggers, FK/RLS indexes, 5 RPCs, Realtime) + Migration 002 + admin_partner_dashboards.sql + Migration 003 + automations.sql verified.`
+  `✅ Schema integrity OK: backend/supabase/schema.sql (${lineCount} lines, 7 tables, strict triggers, FK/RLS indexes, 5 RPCs, Realtime) + Migrations 002/003/005 + admin_partner_dashboards.sql + automations.sql verified.`
 );

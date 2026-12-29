@@ -77,10 +77,10 @@ export function getItemImage(item) {
   const name = (item?.name || '').toLowerCase();
   if (name.includes('poha')) return '/images/kanda_poha.jpg';
   if (name.includes('wrap') || name.includes('roll') || name.includes('egg')) {
-    return '/images/hero_healthy_bowls.jpg';
+    return '/images/food_egg_wrap.jpg';
   }
   if (name.includes('makhana') || name.includes('chana') || name.includes('corn')) {
-    return '/images/sprouts_chaat.jpg';
+    return '/images/food_makhana_snack.jpg';
   }
   if (name.includes('paneer') || name.includes('chickpea')) return '/images/paneer_bowl.jpg';
   if (name.includes('sprout') || name.includes('moong') || name.includes('chaat')) {

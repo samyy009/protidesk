@@ -16,6 +16,7 @@ const CATEGORIES = ['All Items', 'Sprouts & Salads', 'High Protein', 'Breakfast'
 const EMPTY_FORM = {
   id: null,
   name: '',
+  description: '',
   category: 'Sprouts & Salads',
   price_inr: '',
   protein_grams: '',
@@ -65,14 +66,19 @@ export default function PartnerMenuPage() {
     try {
       const vendorId = partnerUser?.id || stall.vendor_id;
       if (form.id) {
+        const parsedPrice = Math.round(Number(form.price_inr) || 0);
+        if (parsedPrice < 1) {
+          throw new Error('Dish price must be at least ₹1.');
+        }
         const existing = bundle.menuItems.find((m) => m.id === form.id);
         const proposed = {
           name: form.name.trim(),
+          description: form.description.trim(),
           category: form.category,
-          price_inr: Number(form.price_inr) || 0,
-          protein_grams: Number(form.protein_grams) || 0,
-          calories: Number(form.calories) || 0,
-          prep_time_mins: Number(form.prep_time_mins) || 8,
+          price_inr: parsedPrice,
+          protein_grams: Math.max(0, Number(form.protein_grams) || 0),
+          calories: Math.max(0, Number(form.calories) || 0),
+          prep_time_mins: Math.max(1, Number(form.prep_time_mins) || 8),
           clear_out_eligible: Boolean(form.clear_out_eligible),
         };
         const req = await submitPartnerChangeRequest({
@@ -84,6 +90,7 @@ export default function PartnerMenuPage() {
           currentSnapshot: existing
             ? {
                 name: existing.name,
+                description: existing.description || '',
                 category: existing.category || 'Sprouts & Salads',
                 price_inr: existing.price_inr,
                 protein_grams: existing.protein_grams || 0,
@@ -106,11 +113,12 @@ export default function PartnerMenuPage() {
         const buffer = Math.max(0, Math.min(prepared, Number(form.walk_in_buffer) || 0));
         const proposed = {
           name: form.name.trim(),
+          description: form.description.trim(),
           category: form.category,
           price_inr: Math.max(1, Number(form.price_inr) || 0),
-          protein_grams: Number(form.protein_grams) || 0,
-          calories: Number(form.calories) || 0,
-          prep_time_mins: Number(form.prep_time_mins) || 8,
+          protein_grams: Math.max(0, Number(form.protein_grams) || 0),
+          calories: Math.max(0, Number(form.calories) || 0),
+          prep_time_mins: Math.max(1, Number(form.prep_time_mins) || 8),
           prepared_qty: prepared,
           walk_in_buffer: buffer,
           clear_out_eligible: Boolean(form.clear_out_eligible),
@@ -263,6 +271,37 @@ export default function PartnerMenuPage() {
                 className="input-stitch tabular-nums"
               />
             </div>
+            <div>
+              <label className="mb-1 block font-label text-label-md text-light-on-surface-variant">Calories (kcal)</label>
+              <input
+                type="number"
+                min={0}
+                value={form.calories}
+                onChange={(e) => setForm({ ...form, calories: e.target.value })}
+                placeholder="280"
+                className="input-stitch tabular-nums"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block font-label text-label-md text-light-on-surface-variant">Prep Time (mins)</label>
+              <input
+                type="number"
+                min={1}
+                value={form.prep_time_mins}
+                onChange={(e) => setForm({ ...form, prep_time_mins: e.target.value })}
+                placeholder="8"
+                className="input-stitch tabular-nums"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="mb-1 block font-label text-label-md text-light-on-surface-variant">Description</label>
+              <input
+                value={form.description}
+                onChange={(e) => setForm({ ...form, description: e.target.value })}
+                placeholder="Short ingredient summary"
+                className="input-stitch"
+              />
+            </div>
             {!form.id && (
               <>
                 <div>
@@ -402,11 +441,12 @@ export default function PartnerMenuPage() {
                         setForm({
                           id: item.id,
                           name: item.name,
+                          description: item.description || '',
                           category: item.category || 'Sprouts & Salads',
                           price_inr: String(item.price_inr || ''),
                           protein_grams: String(item.protein_grams || ''),
                           calories: String(item.calories || ''),
-                          prep_time_mins: String(item.prep_time_mins || 8),
+                          prep_time_mins: String(item.prep_time_mins || item.prep_mins || 8),
                           prepared_qty: String(item.prepared_qty || 0),
                           walk_in_buffer: String(item.walk_in_buffer || 0),
                           clear_out_eligible: Boolean(item.clear_out_eligible),

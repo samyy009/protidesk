@@ -85,18 +85,22 @@ export function mapDbStallToUi(row, menuRows = []) {
       cleanPackaging: Boolean(row.hygiene_clean_packaging),
       fssaiVerified: Boolean(row.hygiene_fssai_verified),
     },
+    hygieneScore: row.hygiene_score ?? 0,
     isOpen: Boolean(row.is_open),
     emergencyClosed: Boolean(row.emergency_closed),
     rainMode: row.rain_mode || 'NORMAL',
     clearOutActive: Boolean(row.clear_out_active),
     lat: row.lat ?? 12.9352,
     lng: row.lng ?? 77.6245,
-    scheduledOpenTime: row.scheduled_open_time || '07:00 AM',
+    scheduledOpenTime: row.scheduled_open_time || row.morning_open_time || '07:00 AM',
+    morningOpenTime: row.morning_open_time || row.scheduled_open_time || '07:00 AM',
     closingTime: row.closing_time || '10:30 AM',
+    eveningOpenTime: row.evening_open_time || '04:30 PM',
+    eveningClosingTime: row.evening_closing_time || '09:30 PM',
     lastCheckinAt: row.last_checkin_at || null,
     slotCapacity: row.slot_capacity ?? 15,
     upiId: row.upi_id || '',
-    phone: row.phone || '',
+    phone: row.phone || row.owner_phone || '',
     clearOutSavedCount: row.clear_out_saved_count ?? 0,
     items: menuRows.filter((m) => m.stall_id === row.id).map(mapDbMenuItemToUi),
   };
@@ -145,17 +149,24 @@ export function mapDbPassToUi(row, stalls = []) {
 export async function fetchInitialProtiDeskData() {
   if (!supabase) return null;
 
-  const [sessionRes, zonesRes, stallsRes, itemsRes, ordersRes, passesRes] = await Promise.all([
-    supabase.auth.getSession(),
+  const { data: sessionData } = await supabase.auth.getSession();
+  const hasSession = Boolean(sessionData?.session);
+
+  const [zonesRes, stallsRes, itemsRes, ordersRes, passesRes] = await Promise.all([
     supabase.from('zones').select('*').eq('is_active', true).order('created_at', { ascending: true }),
     supabase.from('stalls').select('*').order('created_at', { ascending: true }),
     supabase.from('menu_items').select('*').eq('is_active', true).order('created_at', { ascending: true }),
-    supabase.from('orders').select('*').order('created_at', { ascending: false }).limit(50),
-    supabase.from('routine_passes').select('*').order('created_at', { ascending: false }).limit(20),
+    hasSession
+      ? supabase.from('orders').select('*').order('created_at', { ascending: false }).limit(50)
+      : Promise.resolve({ data: [], error: null }),
+    hasSession
+      ? supabase.from('routine_passes').select('*').order('created_at', { ascending: false }).limit(20)
+      : Promise.resolve({ data: [], error: null }),
   ]);
 
   if (stallsRes.error) throw stallsRes.error;
   if (itemsRes.error) throw itemsRes.error;
+  if (zonesRes.error) throw zonesRes.error;
 
   const mappedStalls = (stallsRes.data || []).map((s) =>
     mapDbStallToUi(s, itemsRes.data || [])
@@ -169,13 +180,13 @@ export async function fetchInitialProtiDeskData() {
   }));
   const mappedZone = mappedZones[0] || null;
 
-  const mappedOrders = (ordersRes.data || []).map(mapDbOrderToUi);
-  const mappedPasses = (passesRes.data || []).map((p) =>
-    mapDbPassToUi(p, mappedStalls)
-  );
+  const mappedOrders = ordersRes.error ? [] : (ordersRes.data || []).map(mapDbOrderToUi);
+  const mappedPasses = passesRes.error
+    ? []
+    : (passesRes.data || []).map((p) => mapDbPassToUi(p, mappedStalls));
 
   return {
-    hasSession: Boolean(sessionRes.data?.session),
+    hasSession,
     zones: mappedZones,
     zone: mappedZone,
     stalls: mappedStalls,
@@ -234,8 +245,14 @@ export async function upsertAppUserProfile(authUser, role = 'BUYER', routineMode
 
 export async function insertOrderToSupabase(order) {
   if (!supabase) return { skipped: true };
+  let buyerId = order.buyerId || null;
+  if (!buyerId) {
+    const { data: prof } = await supabase.rpc('get_my_access_profile');
+    buyerId = Array.isArray(prof) && prof[0]?.id ? prof[0].id : null;
+  }
   const { error } = await supabase.from('orders').insert({
     id: order.id,
+    buyer_id: buyerId,
     stall_id: order.stallId,
     menu_item_id: order.itemId,
     item_name: order.itemName,
@@ -392,14 +409,21 @@ export async function insertRoutinePassToSupabase(pass) {
 
 export async function insertStallWithItemsToSupabase(stall) {
   if (!supabase) return { skipped: true };
+  let vendorId = stall.vendorId || null;
+  if (!vendorId) {
+    const { data: prof } = await supabase.rpc('get_my_access_profile');
+    vendorId = Array.isArray(prof) && prof[0]?.id ? prof[0].id : null;
+  }
   const { error: stallErr } = await supabase.from('stalls').insert({
     id: stall.id,
+    vendor_id: vendorId,
     name: stall.name,
     category: stall.category === 'popup' ? 'POPUP_BOWLS' : 'BUDGET_PROTEIN',
     approval_status: stall.approvalStatus || 'PENDING',
     landmark: stall.landmark,
     upi_id: stall.upiId,
     phone: stall.phone || null,
+    owner_phone: stall.phone || null,
     fssai_number: stall.fssaiNumber || null,
     verified_clean: Boolean(stall.verifiedClean),
     closing_time: stall.closingTime || '10:30 AM',

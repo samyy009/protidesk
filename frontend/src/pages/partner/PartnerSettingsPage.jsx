@@ -9,6 +9,7 @@ import {
   submitPartnerChangeRequest,
   updatePartnerStall,
 } from '../../services/dashboardService';
+import { triggerRainRolloverRPC } from '../../services/supabaseClient';
 
 export default function PartnerSettingsPage() {
   const { partnerUser, stall, setStall, bundle, setBundle } = useOutletContext();
@@ -63,9 +64,27 @@ export default function PartnerSettingsPage() {
     setErrorMsg('');
     setMsg('');
     try {
+      if (mode === 'PAUSED_RAIN') {
+        const res = await triggerRainRolloverRPC(stall.id);
+        setStall((prev) => ({
+          ...prev,
+          rain_mode: 'PAUSED_RAIN',
+          is_open: false,
+          last_checkin_at: new Date().toISOString(),
+        }));
+        const extended = res?.passes_extended ?? 0;
+        const already = Boolean(res?.already_rolled_over_today);
+        setMsg(
+          already
+            ? 'Stall paused for rain. Active routine passes were already rolled over +1 day today.'
+            : `Stall paused for rain. ${extended} active routine pass(es) automatically rolled over +1 day.`
+        );
+        return;
+      }
+
       const updated = await updatePartnerStall(stall.id, {
         rain_mode: mode,
-        is_open: mode !== 'PAUSED_RAIN',
+        is_open: true,
         last_checkin_at: new Date().toISOString(),
       });
       setStall(updated);

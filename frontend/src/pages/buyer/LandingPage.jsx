@@ -326,7 +326,7 @@ export default function LandingPage() {
                 </li>
                 <li>
                   <Link to="/partner" className="hover:text-light-primary">
-                    Food Partners (Phase 2)
+                    Food Partner Hub
                   </Link>
                 </li>
               </ul>
@@ -338,13 +338,13 @@ export default function LandingPage() {
               </h3>
               <ul className="mt-3 space-y-2 font-body text-body-sm text-light-on-surface-variant">
                 <li>
-                  <a href="#popular-picks" className="hover:text-light-primary">
-                    Terms &amp; Direct UPI Policy
-                  </a>
+                  <Link to="/marketplace" className="hover:text-light-primary">
+                    Direct UPI (₹0 Platform Fee)
+                  </Link>
                 </li>
                 <li>
                   <a href="#how-it-works" className="hover:text-light-primary">
-                    How It Works &amp; Privacy
+                    How ProtiDesk Works
                   </a>
                 </li>
                 <li>

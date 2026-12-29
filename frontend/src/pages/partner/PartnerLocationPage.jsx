@@ -204,7 +204,7 @@ export default function PartnerLocationPage() {
               </button>
             </div>
 
-            <form onSubmit={handleSaveDetails} className="mt-2 space-y-3 border-t border-light-surface-container pt-gutter-md">
+            <form id="partner-location-form" onSubmit={handleSaveDetails} className="mt-2 space-y-3 border-t border-light-surface-container pt-gutter-md">
               <div>
                 <label className="mb-1 flex items-center gap-1 font-label text-label-md text-light-on-surface">
                   <MapPin className="h-4 w-4 text-light-primary" /> Landmark &amp; Address
@@ -273,6 +273,14 @@ export default function PartnerLocationPage() {
                 />
               </div>
             </div>
+            <button
+              type="submit"
+              form="partner-location-form"
+              disabled={saving}
+              className="btn-stitch-tertiary w-full"
+            >
+              {saving ? 'Submitting...' : 'Submit Timing Changes for Approval'}
+            </button>
           </div>
 
           <div className="flex flex-col gap-gutter-sm border-t border-light-surface-container pt-gutter-md">
