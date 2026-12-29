@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
   BadgeCheck,
@@ -19,7 +19,10 @@ import {
 } from '../../services/authService';
 
 export default function LoginPage({ onAuthSuccess }) {
+  const location = useLocation();
   const navigate = useNavigate();
+  const requestedFrom =
+    typeof location.state?.from === 'string' ? location.state.from : '';
   const [identifier, setIdentifier] = useState(() => getRememberedIdentifier());
   const [password, setPassword] = useState('');
   const [rememberMe, setRememberMe] = useState(true);
@@ -52,10 +55,11 @@ export default function LoginPage({ onAuthSuccess }) {
         rememberMe,
       });
 
-      // Role-based routing using trusted Supabase profile
+      // Role-based routing using trusted Supabase profile (preserving requested subpath when authorized)
       if (user.role === 'ADMIN' && user.mode === 'SUPABASE') {
         onAuthSuccess?.(user);
-        navigate('/admin', { replace: true });
+        const dest = requestedFrom.startsWith('/admin') ? requestedFrom : '/admin';
+        navigate(dest, { replace: true });
         return;
       }
 
@@ -65,12 +69,17 @@ export default function LoginPage({ onAuthSuccess }) {
           return;
         }
         onAuthSuccess?.(user);
-        navigate('/partner', { replace: true });
+        const dest = requestedFrom.startsWith('/partner') ? requestedFrom : '/partner';
+        navigate(dest, { replace: true });
         return;
       }
 
       onAuthSuccess?.(user);
-      navigate('/marketplace', { replace: true });
+      const dest =
+        requestedFrom && !requestedFrom.startsWith('/admin') && !requestedFrom.startsWith('/partner')
+          ? requestedFrom
+          : '/marketplace';
+      navigate(dest, { replace: true });
     } catch (err) {
       setErrorMsg(err.message || 'Sign in failed. Please check your credentials.');
     } finally {
@@ -101,9 +110,14 @@ export default function LoginPage({ onAuthSuccess }) {
       <header className="border-b border-light-outline-variant/50 bg-light-surface-container-lowest">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-page-margin py-gutter-md md:px-gutter-lg">
           <StitchBrandMark to="/" subtitle="Fresh local street food" />
-          <Link to="/register" className="btn-stitch-tertiary shrink-0 whitespace-nowrap px-3.5 py-2 text-label-md sm:px-gutter-md sm:text-label-lg">
-            Create Account
-          </Link>
+          <div className="flex items-center gap-2">
+            <Link to="/marketplace" className="hidden rounded-full px-3 py-2 font-label text-label-md text-light-on-surface-variant hover:bg-light-surface-container-low sm:inline-flex">
+              Browse Food
+            </Link>
+            <Link to="/register" className="btn-stitch-tertiary shrink-0 whitespace-nowrap px-3.5 py-2 text-label-md sm:px-gutter-md sm:text-label-lg">
+              Create Account
+            </Link>
+          </div>
         </div>
       </header>
 

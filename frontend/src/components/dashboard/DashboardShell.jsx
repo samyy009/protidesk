@@ -24,6 +24,7 @@ export default function DashboardShell({
   pageTitle,
   pageSubtitle,
   headerActions = null,
+  notifications = [],
   profileName = 'Account',
   profileSubtitle = '',
   onLogout,
@@ -31,6 +32,7 @@ export default function DashboardShell({
 }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
 
   const initials = getInitials(profileName);
 
@@ -198,14 +200,63 @@ export default function DashboardShell({
           <div className="flex shrink-0 items-center gap-gutter-sm">
             {headerActions}
 
-            <button
-              type="button"
-              aria-label="View notifications"
-              className="relative hidden h-10 w-10 items-center justify-center rounded-full bg-light-surface-container-low text-light-on-surface transition-colors duration-state-change hover:bg-fresh-tint sm:inline-flex"
-            >
-              <Bell className="h-5 w-5" />
-              <span className="absolute right-2.5 top-2.5 h-2 w-2 rounded-full bg-warm-orange" />
-            </button>
+            <div className="relative">
+              <button
+                type="button"
+                aria-label="View notifications"
+                aria-expanded={notifOpen}
+                onClick={() => setNotifOpen((prev) => !prev)}
+                className="relative hidden h-10 w-10 items-center justify-center rounded-full bg-light-surface-container-low text-light-on-surface transition-colors duration-state-change hover:bg-fresh-tint sm:inline-flex"
+              >
+                <Bell className="h-5 w-5" />
+                {notifications.length > 0 && (
+                  <span className="absolute right-2.5 top-2.5 h-2 w-2 rounded-full bg-warm-orange" />
+                )}
+              </button>
+
+              {notifOpen && (
+                <div className="absolute right-0 top-full z-40 mt-2 w-72 rounded-xl border border-light-outline-variant/80 bg-light-surface-container-lowest p-3 shadow-lg">
+                  <div className="flex items-center justify-between border-b border-light-surface-container pb-2">
+                    <span className="font-label text-label-md text-light-on-surface">
+                      Notifications
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setNotifOpen(false)}
+                      className="rounded-full p-1 text-light-outline hover:bg-light-surface-container-low"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
+                  {notifications.length === 0 ? (
+                    <p className="py-4 text-center font-body text-body-sm text-light-on-surface-variant">
+                      All caught up — no pending alerts.
+                    </p>
+                  ) : (
+                    <ul className="mt-2 space-y-1.5">
+                      {notifications.map((n) => (
+                        <li key={n.id}>
+                          <Link
+                            to={n.to || brandTo}
+                            onClick={() => setNotifOpen(false)}
+                            className="block rounded-md px-2.5 py-2 transition-colors hover:bg-fresh-tint/50"
+                          >
+                            <p className="font-label text-label-md text-light-on-surface">
+                              {n.title}
+                            </p>
+                            {n.desc && (
+                              <p className="font-body text-body-sm text-light-on-surface-variant">
+                                {n.desc}
+                              </p>
+                            )}
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+            </div>
 
             <div className="flex items-center gap-gutter-sm border-l border-light-outline-variant/60 pl-2 sm:pl-3">
               <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-light-primary font-label text-label-md text-light-on-primary">

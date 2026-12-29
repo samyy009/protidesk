@@ -181,6 +181,7 @@ export default function AdminPartnersPage({ mode = 'partners' }) {
     name: s.name,
     landmark: s.landmark || s.zoneName,
     upiId: s.upi_id || '',
+    verifiedClean: Boolean(s.verified_clean),
     category: s.category === 'POPUP_BOWLS' ? 'popup' : 'budget',
   });
 

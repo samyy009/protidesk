@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Ban, Clock, Loader2, LogOut, ShieldAlert } from 'lucide-react';
 import StitchBrandMark from '../StitchBrandMark';
@@ -14,72 +14,95 @@ export default function PartnerRouteGuard({ onUserVerified, children }) {
   const location = useLocation();
   const navigate = useNavigate();
   const [state, setState] = useState({ status: 'CHECKING', profile: null });
+  const onUserVerifiedRef = useRef(onUserVerified);
+  onUserVerifiedRef.current = onUserVerified;
+
+  const checkPartner = useCallback(async () => {
+    const res = await verifyTrustedSession();
+
+    if (res.status === 'UNCONFIGURED' || res.status === 'UNAUTHENTICATED') {
+      setState({ status: 'REDIRECT_LOGIN', profile: null });
+      return;
+    }
+    if (res.status !== 'AUTHENTICATED' || !res.profile) {
+      setState({ status: 'DENIED', profile: null });
+      return;
+    }
+
+    const role = res.profile.role;
+    if (role !== 'VENDOR' && role !== 'ADMIN') {
+      setState({ status: 'NON_PARTNER', profile: res.profile });
+      return;
+    }
+
+    let partnerStatus = res.profile.partner_status || null;
+    if (res.profile.is_suspended) {
+      partnerStatus = 'SUSPENDED';
+    } else if (role === 'ADMIN') {
+      partnerStatus = 'APPROVED';
+    } else if (!partnerStatus && isSupabaseConfigured && supabase) {
+      const { data: stallRow } = await supabase
+        .from('stalls')
+        .select('approval_status')
+        .eq('vendor_id', res.profile.id)
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+      if (stallRow?.approval_status === 'ACTIVE') partnerStatus = 'APPROVED';
+      else if (stallRow?.approval_status === 'SUSPENDED') partnerStatus = 'SUSPENDED';
+      else partnerStatus = 'PENDING';
+    }
+
+    const verifiedUser = {
+      id: res.profile.id,
+      authUid: res.user.id,
+      email: res.profile.email || res.user.email,
+      name: res.profile.full_name || 'Partner',
+      phone: res.profile.phone || '',
+      role,
+      partnerStatus: partnerStatus || 'PENDING',
+      isSuspended: Boolean(res.profile.is_suspended),
+      mode: 'SUPABASE',
+    };
+
+    if (partnerStatus !== 'APPROVED') {
+      setState({ status: partnerStatus || 'PENDING', profile: verifiedUser });
+      return;
+    }
+
+    onUserVerifiedRef.current?.(verifiedUser);
+    setState({ status: 'ALLOWED', profile: verifiedUser });
+  }, []);
 
   useEffect(() => {
     let active = true;
-    async function check() {
-      const res = await verifyTrustedSession();
-      if (!active) return;
+    checkPartner().catch(() => {
+      if (active) setState({ status: 'DENIED', profile: null });
+    });
 
-      if (res.status === 'UNCONFIGURED' || res.status === 'UNAUTHENTICATED') {
-        setState({ status: 'REDIRECT_LOGIN', profile: null });
-        return;
-      }
-      if (res.status !== 'AUTHENTICATED' || !res.profile) {
-        setState({ status: 'DENIED', profile: null });
-        return;
-      }
-
-      const role = res.profile.role;
-      if (role !== 'VENDOR' && role !== 'ADMIN') {
-        setState({ status: 'NON_PARTNER', profile: res.profile });
-        return;
-      }
-
-      let partnerStatus = res.profile.partner_status || null;
-      if (res.profile.is_suspended) {
-        partnerStatus = 'SUSPENDED';
-      } else if (role === 'ADMIN') {
-        partnerStatus = 'APPROVED';
-      } else if (!partnerStatus && isSupabaseConfigured && supabase) {
-        const { data: stallRow } = await supabase
-          .from('stalls')
-          .select('approval_status')
-          .eq('vendor_id', res.profile.id)
-          .order('created_at', { ascending: false })
-          .limit(1)
-          .maybeSingle();
-
-        if (stallRow?.approval_status === 'ACTIVE') partnerStatus = 'APPROVED';
-        else if (stallRow?.approval_status === 'SUSPENDED') partnerStatus = 'SUSPENDED';
-        else partnerStatus = 'PENDING';
-      }
-
-      const verifiedUser = {
-        id: res.profile.id,
-        authUid: res.user.id,
-        email: res.profile.email || res.user.email,
-        name: res.profile.full_name || 'Partner',
-        phone: res.profile.phone || '',
-        role,
-        partnerStatus: partnerStatus || 'PENDING',
-        isSuspended: Boolean(res.profile.is_suspended),
-        mode: 'SUPABASE',
+    if (!isSupabaseConfigured || !supabase) {
+      return () => {
+        active = false;
       };
-
-      if (partnerStatus !== 'APPROVED') {
-        setState({ status: partnerStatus || 'PENDING', profile: verifiedUser });
-        return;
-      }
-
-      onUserVerified?.(verifiedUser);
-      setState({ status: 'ALLOWED', profile: verifiedUser });
     }
-    check();
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event) => {
+      if (!active) return;
+      if (event === 'SIGNED_OUT') {
+        setState({ status: 'REDIRECT_LOGIN', profile: null });
+      } else if (event === 'SIGNED_IN' || event === 'USER_UPDATED') {
+        checkPartner().catch(() => {});
+      }
+    });
+
     return () => {
       active = false;
+      subscription?.unsubscribe();
     };
-  }, [location.pathname, onUserVerified]);
+  }, [checkPartner]);
 
   const handleSignOut = async () => {
     await signOutAccount();

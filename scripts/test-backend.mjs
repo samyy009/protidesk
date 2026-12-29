@@ -44,6 +44,7 @@ try {
   const rt = await server.ssrLoadModule('/src/services/realtimeService.js');
   const weather = await server.ssrLoadModule('/src/services/weatherService.js');
   const mock = await server.ssrLoadModule('/src/data/mockStalls.js');
+  const catalogMod = await server.ssrLoadModule('/src/data/foodCatalog.js');
 
   // 1. authService: SHA-256 local demo hashing, legacy login, unified PR #6 access exports
   for (const fn of [
@@ -334,7 +335,19 @@ try {
   }
   console.log('✅ mockStalls referential & unique ID checks passed');
 
-  // 6. realtimeService & weatherService
+  // 6. realtimeService, stall alias resolver & weatherService
+  const uuidStalls = [
+    { id: '22222222-2222-4222-8222-222222222201', name: 'Raju', approvalStatus: 'ACTIVE' },
+    { id: '22222222-2222-4222-8222-222222222202', name: 'FreshBowl', approvalStatus: 'ACTIVE' },
+  ];
+  assert.equal(catalogMod.resolveStallById(uuidStalls, 'stall-2')?.id, uuidStalls[1].id);
+  assert.equal(catalogMod.resolveStallById(uuidStalls, 'stall-4')?.id, uuidStalls[1].id);
+  assert.equal(
+    catalogMod.resolveStallById(uuidStalls, '22222222-2222-4222-8222-222222222201')?.id,
+    uuidStalls[0].id
+  );
+  assert.equal(catalogMod.resolveStallById(uuidStalls, 'missing-id'), null);
+
   const topic1 = rt.createRealtimeTopic('protidesk-live-sync');
   const topic2 = rt.createRealtimeTopic('protidesk-live-sync');
   assert.notEqual(topic1, topic2, 'Realtime topics must stay unique across subscriptions');

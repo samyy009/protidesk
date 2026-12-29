@@ -17,6 +17,7 @@ import {
 import DashboardShell from '../../components/dashboard/DashboardShell';
 import { signOutAccount } from '../../services/authService';
 import { fetchAdminOverviewData } from '../../services/dashboardService';
+import { subscribeToProtiDeskRealtime } from '../../services/realtimeService';
 
 const ROUTE_META = {
   '/admin': {
@@ -74,18 +75,27 @@ export default function AdminLayout({ adminUser, onLogoutComplete }) {
 
   useEffect(() => {
     let active = true;
-    fetchAdminOverviewData()
-      .then((res) => {
-        if (active) {
-          setPendingAppsCount(res.metrics.pendingApplications || 0);
-          setPendingChangesCount(res.metrics.pendingChangeRequests || 0);
-        }
-      })
-      .catch(() => {});
+    const refreshBadges = () => {
+      fetchAdminOverviewData()
+        .then((res) => {
+          if (active) {
+            setPendingAppsCount(res.metrics.pendingApplications || 0);
+            setPendingChangesCount(res.metrics.pendingChangeRequests || 0);
+          }
+        })
+        .catch(() => {});
+    };
+    refreshBadges();
+
+    const unsub = subscribeToProtiDeskRealtime({
+      channelName: 'admin-layout-badges',
+      onChangeRequestChange: refreshBadges,
+    });
     return () => {
       active = false;
+      unsub();
     };
-  }, [location.pathname]);
+  }, []);
 
   useEffect(() => {
     setHeaderActions(null);
@@ -123,6 +133,29 @@ export default function AdminLayout({ adminUser, onLogoutComplete }) {
     navigate('/login', { replace: true });
   };
 
+  const notifications = [
+    ...(pendingChangesCount > 0
+      ? [
+          {
+            id: 'pending-changes',
+            title: `${pendingChangesCount} Partner Change Request${pendingChangesCount === 1 ? '' : 's'}`,
+            desc: 'Menu, pricing, UPI & location edits awaiting approval',
+            to: '/admin/requests',
+          },
+        ]
+      : []),
+    ...(pendingAppsCount > 0
+      ? [
+          {
+            id: 'pending-apps',
+            title: `${pendingAppsCount} Partner Application${pendingAppsCount === 1 ? '' : 's'}`,
+            desc: 'New vendors awaiting verification',
+            to: '/admin/applications',
+          },
+        ]
+      : []),
+  ];
+
   return (
     <DashboardShell
       portalLabel="Admin Panel"
@@ -133,6 +166,7 @@ export default function AdminLayout({ adminUser, onLogoutComplete }) {
       pageTitle={meta.title}
       pageSubtitle={meta.subtitle}
       headerActions={headerActions}
+      notifications={notifications}
       profileName={adminUser?.name || 'Platform Admin'}
       profileSubtitle="Platform Admin"
       onLogout={handleLogout}

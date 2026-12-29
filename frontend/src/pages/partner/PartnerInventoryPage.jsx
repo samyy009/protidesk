@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import { AlertTriangle, Ban, CheckCircle2, Package, RefreshCw } from 'lucide-react';
 import {
@@ -19,12 +19,15 @@ export default function PartnerInventoryPage() {
   const [busyId, setBusyId] = useState(null);
   const [errorMsg, setErrorMsg] = useState('');
 
-  const handleResetMorningStock = async () => {
+  const menuItemsRef = useRef(bundle.menuItems);
+  menuItemsRef.current = bundle.menuItems;
+
+  const handleResetMorningStock = useCallback(async () => {
     if (!window.confirm('Reset daily remaining stock from prepared quantities (minus walk-in buffer)?')) return;
     setErrorMsg('');
     try {
       const updates = await Promise.all(
-        bundle.menuItems.map((item) => {
+        menuItemsRef.current.map((item) => {
           const nextStock = Math.max(0, (item.prepared_qty || 0) - (item.walk_in_buffer || 0));
           return updatePartnerMenuItem(item.id, { daily_stock: nextStock, sold_qty: 0 });
         })
@@ -36,7 +39,7 @@ export default function PartnerInventoryPage() {
     } catch (err) {
       setErrorMsg(err.message || 'Could not reset morning stock.');
     }
-  };
+  }, [setBundle]);
 
   useEffect(() => {
     setHeaderActions?.(
@@ -50,7 +53,7 @@ export default function PartnerInventoryPage() {
       </button>
     );
     return () => setHeaderActions?.(null);
-  }, [bundle.menuItems, setHeaderActions]);
+  }, [handleResetMorningStock, setHeaderActions]);
 
   const counts = useMemo(() => {
     let inStock = 0;

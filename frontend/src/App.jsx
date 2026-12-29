@@ -16,6 +16,8 @@ import {
   mapDbOrderToUi,
   mapDbPassToUi,
   insertOrderToSupabase,
+  placeOrderAtomicInSupabase,
+  sendBuyerPingInSupabase,
   updateOrderInSupabase,
   insertRoutinePassToSupabase,
   insertStallWithItemsToSupabase,
@@ -159,6 +161,7 @@ export default function App() {
   const [realtimeStatus, setRealtimeStatus] = useState(
     isSupabaseConfigured ? 'CONNECTING' : 'LOCAL'
   );
+  const [stallsLoading, setStallsLoading] = useState(isSupabaseConfigured);
   const [isOnline, setIsOnline] = useState(
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
@@ -197,11 +200,11 @@ export default function App() {
   useEffect(() => saveLocalState(STORAGE_KEYS.gymPin, gymPin), [gymPin]);
   useEffect(() => saveLocalState(STORAGE_KEYS.lang, lang), [lang]);
 
-  // Free Open-Meteo weather check + warning popup if high rain chance
+  // Free Open-Meteo weather check + warning popup if high rain chance (Buyer routes only)
   useEffect(() => {
     checkRainStatus(zone.centerLat, zone.centerLng).then((w) => {
       setWeather(w);
-      if (w.rainModeRecommended) {
+      if (w.rainModeRecommended && isBuyerRoute) {
         pushToast({
           type: 'warning',
           title: 'Rain Warning in Your Zone',
@@ -209,7 +212,7 @@ export default function App() {
         });
       }
     });
-  }, [zone.centerLat, zone.centerLng, pushToast]);
+  }, [zone.centerLat, zone.centerLng, pushToast, isBuyerRoute]);
 
   // Flush offline queue handler
   const handleFlushQueue = useCallback(async () => {
@@ -256,30 +259,30 @@ export default function App() {
 
   // Hydrate initial PostgreSQL data when Supabase is configured
   useEffect(() => {
-    if (!isSupabaseConfigured) return;
+    if (!isSupabaseConfigured) {
+      setStallsLoading(false);
+      return;
+    }
     let cancelled = false;
     fetchInitialProtiDeskData()
       .then((res) => {
         if (cancelled || !res) return;
-        if (res.zone) setZone(res.zone);
+        if (res.zone) {
+          setZone((prev) =>
+            prev?.id && res.zones?.some((z) => z.id === prev.id) ? prev : res.zone
+          );
+        }
         if (res.stalls.length > 0) {
           setStalls(res.stalls);
           setActivePartnerStallId((prev) =>
             res.stalls.some((s) => s.id === prev) ? prev : res.stalls[0].id
           );
-          setOrders(res.orders);
-          setPasses(res.passes);
-          pushToast({
-            type: 'live',
-            title: 'PostgreSQL Connected',
-            message: `Synced ${res.stalls.length} stall(s) and ${res.orders.length} order(s) from Supabase.`,
-          });
-        } else {
-          pushToast({
-            type: 'warning',
-            title: 'Supabase Connected (0 Stalls in DB)',
-            message: 'Showing local dummy data. Run supabase/seed.sql in SQL Editor to preload sample stalls.',
-          });
+          if (res.hasSession || res.orders.length > 0) {
+            setOrders(res.orders);
+          }
+          if (res.hasSession || res.passes.length > 0) {
+            setPasses(res.passes);
+          }
         }
       })
       .catch((err) => {
@@ -289,6 +292,9 @@ export default function App() {
           title: 'Supabase Read Fallback',
           message: `${err?.message || 'Using local cache'}. Check schema.sql & .env.`,
         });
+      })
+      .finally(() => {
+        if (!cancelled) setStallsLoading(false);
       });
     return () => {
       cancelled = true;
@@ -491,8 +497,17 @@ export default function App() {
     };
 
     setOrders((prev) => [newOrder, ...prev]);
-    insertOrderToSupabase(newOrder).catch(() => {});
-    syncStockUpdateToSupabase(item.id, nextStock, nextSold).catch(() => {});
+    if (user?.mode === 'SUPABASE') {
+      placeOrderAtomicInSupabase(newOrder).catch((err) => {
+        if (/SLOT_FULL|OUT_OF_STOCK|STALL_UNAVAILABLE/i.test(err?.message || '')) {
+          pushToast({
+            type: 'error',
+            title: 'Could Not Confirm Order',
+            message: err.message,
+          });
+        }
+      });
+    }
     playOrderChime('order');
     pushToast({
       type: 'success',
@@ -514,7 +529,9 @@ export default function App() {
     setOrders((prev) =>
       prev.map((o) => (o.id === orderId ? { ...o, twoMinsAway: true } : o))
     );
-    updateOrderInSupabase(orderId, { two_mins_away: true }).catch(() => {});
+    if (user?.mode === 'SUPABASE') {
+      sendBuyerPingInSupabase(orderId, false).catch(() => {});
+    }
     playOrderChime('twoMinsAway');
     pushToast({
       type: 'live',
@@ -602,7 +619,9 @@ export default function App() {
         o.id === orderId ? { ...o, paymentStatus: 'CLAIMED_PAID' } : o
       )
     );
-    updateOrderInSupabase(orderId, { payment_status: 'CLAIMED_PAID' }).catch(() => {});
+    if (user?.mode === 'SUPABASE') {
+      sendBuyerPingInSupabase(orderId, true).catch(() => {});
+    }
   };
 
   const handleMorningStart = (stallId, itemUpdates) => {
@@ -1012,13 +1031,16 @@ export default function App() {
     const newPass = {
       id: generateUuid(),
       ...plan,
+      buyerId: user?.mode === 'SUPABASE' ? user.id : null,
       remainingDays: plan.totalDays,
       rolloverDaysAdded: 0,
       status: 'ACTIVE',
       createdAt: new Date().toISOString(),
     };
     setPasses((prev) => [newPass, ...prev]);
-    insertRoutinePassToSupabase(newPass).catch(() => {});
+    if (user?.mode === 'SUPABASE') {
+      insertRoutinePassToSupabase(newPass).catch(() => {});
+    }
     pushToast({
       type: 'success',
       title: `${plan.title} Activated!`,
@@ -1079,12 +1101,17 @@ export default function App() {
     setLang(next.id);
   };
 
+  const handleGuardLogout = useCallback(() => {
+    setUser(DEFAULT_GUEST_USER);
+  }, []);
+
   const activeOrdersCount = orders.filter(
     (o) => o.status !== 'PICKED_UP' && o.status !== 'CANCELLED'
   ).length;
 
   const buyerProps = {
     stalls,
+    stallsLoading,
     weather,
     orders,
     passes,
@@ -1112,76 +1139,20 @@ export default function App() {
     onNotify: pushToast,
   };
 
-  // Standalone Stitch Landing Page (/)
-  if (isLandingRoute) {
-    return (
+  return (
+    <>
       <Routes>
         <Route path="/" element={<LandingPage />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
-    );
-  }
-
-  // Standalone Stitch Auth Routes (/login, /register)
-  if (isAuthRoute) {
-    return (
-      <Routes>
-        <Route
-          path="/login"
-          element={<LoginPage onAuthSuccess={setUser} />}
-        />
+        <Route path="/login" element={<LoginPage onAuthSuccess={setUser} />} />
         <Route
           path="/register"
-          element={
-            <RegisterPage
-              onAuthSuccess={setUser}
-              onSaveArea={setUserArea}
-            />
-          }
-        />
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
-    );
-  }
-
-  // Stitch Buyer Marketplace / User Dashboard Routes (/marketplace, /buyer, /stall/:id)
-  if (isBuyerRoute) {
-    return (
-      <>
-        <Routes>
-          <Route path="/marketplace" element={<BuyerApp {...buyerProps} />} />
-          <Route path="/buyer" element={<Navigate to="/marketplace" replace />} />
-          <Route path="/stall/:id" element={<StallPage {...buyerProps} />} />
-          <Route path="*" element={<Navigate to="/marketplace" replace />} />
-        </Routes>
-
-        <BottomNav
-          hasActiveOrder={activeOrdersCount > 0}
-          activeOrdersCount={activeOrdersCount}
-          onOpenOrders={() => setOrdersDrawerOpen(true)}
+          element={<RegisterPage onAuthSuccess={setUser} onSaveArea={setUserArea} />}
         />
 
-        <AuthModal
-          isOpen={authModalOpen}
-          onClose={() => setAuthModalOpen(false)}
-          user={user}
-          onAuthSuccess={setUser}
-          stalls={stalls}
-          officePin={officePin}
-          gymPin={gymPin}
-          onSavePins={(off, gym) => {
-            if (off) setOfficePin(off);
-            if (gym) setGymPin(gym);
-          }}
-        />
-      </>
-    );
-  }
+        <Route path="/marketplace" element={<BuyerApp {...buyerProps} />} />
+        <Route path="/buyer" element={<Navigate to="/marketplace" replace />} />
+        <Route path="/stall/:id" element={<StallPage {...buyerProps} />} />
 
-  // Stitch Admin Panel Routes (/admin/*) — unified login at /login
-  if (isAdminRoute) {
-    return (
-      <Routes>
         <Route path="/admin/login" element={<Navigate to="/login" replace />} />
         <Route
           path="/admin"
@@ -1190,7 +1161,7 @@ export default function App() {
               {(verifiedAdmin) => (
                 <AdminLayout
                   adminUser={verifiedAdmin}
-                  onLogoutComplete={() => setUser(DEFAULT_GUEST_USER)}
+                  onLogoutComplete={handleGuardLogout}
                 />
               )}
             </AdminRouteGuard>
@@ -1209,14 +1180,7 @@ export default function App() {
           <Route path="settings" element={<AdminSettingsPage />} />
           <Route path="*" element={<Navigate to="/admin" replace />} />
         </Route>
-      </Routes>
-    );
-  }
 
-  // Stitch Partner Hub Routes (/partner/*) — unified login at /login
-  if (isPartnerRoute) {
-    return (
-      <Routes>
         <Route path="/partner/login" element={<Navigate to="/login" replace />} />
         <Route
           path="/partner"
@@ -1225,7 +1189,7 @@ export default function App() {
               {(verifiedPartner) => (
                 <PartnerLayout
                   partnerUser={verifiedPartner}
-                  onLogoutComplete={() => setUser(DEFAULT_GUEST_USER)}
+                  onLogoutComplete={handleGuardLogout}
                 />
               )}
             </PartnerRouteGuard>
@@ -1243,10 +1207,37 @@ export default function App() {
           <Route path="settings" element={<PartnerSettingsPage />} />
           <Route path="*" element={<Navigate to="/partner" replace />} />
         </Route>
-      </Routes>
-    );
-  }
 
-  // Fallback for unknown routes
-  return <Navigate to="/" replace />;
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+
+      {isBuyerRoute && (
+        <>
+          <BottomNav
+            hasActiveOrder={activeOrdersCount > 0}
+            activeOrdersCount={activeOrdersCount}
+            onOpenOrders={() => setOrdersDrawerOpen(true)}
+          />
+
+          <AuthModal
+            isOpen={authModalOpen}
+            onClose={() => setAuthModalOpen(false)}
+            user={user}
+            onAuthSuccess={setUser}
+            stalls={stalls}
+            officePin={officePin}
+            gymPin={gymPin}
+            onSavePins={(off, gym) => {
+              if (off) setOfficePin(off);
+              if (gym) setGymPin(gym);
+            }}
+          />
+        </>
+      )}
+
+      {!isAdminRoute && !isPartnerRoute && (
+        <ToastCenter toasts={toasts} onDismiss={dismissToast} />
+      )}
+    </>
+  );
 }

@@ -121,9 +121,13 @@ export default function StallMap({
 
     // Draw Stall pins
     stalls.forEach((stall) => {
+      const lat = Number(stall?.lat);
+      const lng = Number(stall?.lng);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+
       const isPaused = !stall.isOpen || stall.rainMode === 'PAUSED_RAIN' || stall.emergencyClosed;
       const color = isPaused ? '#BA1A1A' : stall.clearOutActive ? '#C2410C' : '#006E2D';
-      const marker = L.circleMarker([stall.lat, stall.lng], {
+      const marker = L.circleMarker([lat, lng], {
         radius: 10,
         fillColor: color,
         color: '#ffffff',

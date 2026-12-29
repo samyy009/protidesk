@@ -20,6 +20,22 @@ export default function PartnerLocationPage() {
   const [msg, setMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
 
+  useEffect(() => {
+    setLandmark(stall.landmark || '');
+    setMorningOpen(stall.morning_open_time || stall.scheduled_open_time || '07:00 AM');
+    setMorningClose(stall.closing_time || '11:30 AM');
+    setEveningOpen(stall.evening_open_time || '04:30 PM');
+    setEveningClose(stall.evening_closing_time || '09:30 PM');
+  }, [
+    stall.id,
+    stall.landmark,
+    stall.morning_open_time,
+    stall.scheduled_open_time,
+    stall.closing_time,
+    stall.evening_open_time,
+    stall.evening_closing_time,
+  ]);
+
   const handleToggleLive = async () => {
     setErrorMsg('');
     try {

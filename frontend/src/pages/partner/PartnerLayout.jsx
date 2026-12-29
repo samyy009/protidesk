@@ -102,6 +102,7 @@ export default function PartnerLayout({ partnerUser, onLogoutComplete }) {
   }, [partnerUser?.id]);
 
   const stallIdRef = useRef(null);
+  const reloadTimerRef = useRef(null);
   useEffect(() => {
     stallIdRef.current = stall?.id || null;
   }, [stall?.id]);
@@ -111,7 +112,10 @@ export default function PartnerLayout({ partnerUser, onLogoutComplete }) {
     const reloadIfOwnStall = (payload) => {
       const targetId = payload?.new?.stall_id || payload?.old?.stall_id || payload?.new?.id || payload?.old?.id;
       if (!stallIdRef.current || !targetId || targetId === stallIdRef.current) {
-        loadPartnerData();
+        if (reloadTimerRef.current) clearTimeout(reloadTimerRef.current);
+        reloadTimerRef.current = setTimeout(() => {
+          loadPartnerData();
+        }, 250);
       }
     };
     const unsub = subscribeToProtiDeskRealtime({
@@ -121,7 +125,10 @@ export default function PartnerLayout({ partnerUser, onLogoutComplete }) {
       onMenuItemChange: reloadIfOwnStall,
       onOrderChange: reloadIfOwnStall,
     });
-    return () => unsub();
+    return () => {
+      if (reloadTimerRef.current) clearTimeout(reloadTimerRef.current);
+      unsub();
+    };
   }, [loadPartnerData]);
 
   useEffect(() => {
@@ -167,6 +174,42 @@ export default function PartnerLayout({ partnerUser, onLogoutComplete }) {
     navigate('/login', { replace: true });
   };
 
+  const lowStockCount = bundle.menuItems.filter(
+    (m) => m.is_active && (m.daily_stock || 0) < 5
+  ).length;
+  const notifications = [
+    ...(activeOrderCount > 0
+      ? [
+          {
+            id: 'active-orders',
+            title: `${activeOrderCount} Active Order${activeOrderCount === 1 ? '' : 's'}`,
+            desc: 'Awaiting pickup or preparation',
+            to: '/partner/orders',
+          },
+        ]
+      : []),
+    ...(pendingChangeCount > 0
+      ? [
+          {
+            id: 'pending-reqs',
+            title: `${pendingChangeCount} Change Request${pendingChangeCount === 1 ? '' : 's'} Pending`,
+            desc: 'Waiting for Admin approval',
+            to: '/partner/requests',
+          },
+        ]
+      : []),
+    ...(lowStockCount > 0
+      ? [
+          {
+            id: 'low-stock',
+            title: `${lowStockCount} Low Stock Item${lowStockCount === 1 ? '' : 's'}`,
+            desc: 'Update daily portion counts',
+            to: '/partner/inventory',
+          },
+        ]
+      : []),
+  ];
+
   return (
     <DashboardShell
       portalLabel="Partner Hub"
@@ -177,6 +220,7 @@ export default function PartnerLayout({ partnerUser, onLogoutComplete }) {
       pageTitle={meta.title}
       pageSubtitle={subtitle}
       headerActions={headerActions}
+      notifications={notifications}
       profileName={partnerUser?.name || 'Partner'}
       profileSubtitle={stall?.verified_clean ? 'Hygiene Verified' : 'Approved Partner'}
       onLogout={handleLogout}

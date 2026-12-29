@@ -1,52 +1,79 @@
-import React, { useEffect, useState } from 'react';
-import { Navigate, useLocation } from 'react-router-dom';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Loader2, ShieldAlert } from 'lucide-react';
 import { signOutAccount, verifyTrustedSession } from '../../services/authService';
+import { isSupabaseConfigured, supabase } from '../../services/supabaseClient';
 
 /**
  * Strict Admin Route Guard.
- * Always verifies session & `public.users.role === 'ADMIN'` against Supabase.
- * Never trusts localStorage or hardcoded PINs.
+ * Verifies session & `public.users.role === 'ADMIN'` against Supabase once on mount
+ * and on meaningful auth events (ignoring silent tab-focus TOKEN_REFRESHED ticks).
  */
 export default function AdminRouteGuard({ onUserVerified, children }) {
   const location = useLocation();
+  const navigate = useNavigate();
   const [state, setState] = useState({ status: 'CHECKING', profile: null });
+  const onUserVerifiedRef = useRef(onUserVerified);
+  onUserVerifiedRef.current = onUserVerified;
+
+  const checkAdmin = useCallback(async () => {
+    const res = await verifyTrustedSession();
+    if (res.status === 'UNCONFIGURED' || res.status === 'UNAUTHENTICATED') {
+      setState({ status: 'REDIRECT_LOGIN', profile: null });
+      return;
+    }
+    if (res.status !== 'AUTHENTICATED' || !res.profile) {
+      setState({ status: 'DENIED', profile: null });
+      return;
+    }
+    if (res.profile.role !== 'ADMIN' || res.profile.is_suspended) {
+      setState({ status: 'NON_ADMIN', profile: res.profile });
+      return;
+    }
+
+    const verifiedUser = {
+      id: res.profile.id,
+      authUid: res.user.id,
+      email: res.profile.email || res.user.email,
+      name: res.profile.full_name || 'Platform Admin',
+      phone: res.profile.phone || '',
+      role: 'ADMIN',
+      partnerStatus: res.profile.partner_status || 'APPROVED',
+      isSuspended: false,
+      mode: 'SUPABASE',
+    };
+    onUserVerifiedRef.current?.(verifiedUser);
+    setState({ status: 'ALLOWED', profile: verifiedUser });
+  }, []);
 
   useEffect(() => {
     let active = true;
-    verifyTrustedSession().then((res) => {
-      if (!active) return;
-      if (res.status === 'UNCONFIGURED' || res.status === 'UNAUTHENTICATED') {
-        setState({ status: 'REDIRECT_LOGIN', profile: null });
-        return;
-      }
-      if (res.status !== 'AUTHENTICATED' || !res.profile) {
-        setState({ status: 'DENIED', profile: null });
-        return;
-      }
-      if (res.profile.role !== 'ADMIN' || res.profile.is_suspended) {
-        setState({ status: 'NON_ADMIN', profile: res.profile });
-        return;
-      }
-
-      const verifiedUser = {
-        id: res.profile.id,
-        authUid: res.user.id,
-        email: res.profile.email || res.user.email,
-        name: res.profile.full_name || 'Platform Admin',
-        phone: res.profile.phone || '',
-        role: 'ADMIN',
-        partnerStatus: res.profile.partner_status || 'APPROVED',
-        isSuspended: false,
-        mode: 'SUPABASE',
-      };
-      onUserVerified?.(verifiedUser);
-      setState({ status: 'ALLOWED', profile: verifiedUser });
+    checkAdmin().catch(() => {
+      if (active) setState({ status: 'DENIED', profile: null });
     });
+
+    if (!isSupabaseConfigured || !supabase) {
+      return () => {
+        active = false;
+      };
+    }
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event) => {
+      if (!active) return;
+      if (event === 'SIGNED_OUT') {
+        setState({ status: 'REDIRECT_LOGIN', profile: null });
+      } else if (event === 'SIGNED_IN' || event === 'USER_UPDATED') {
+        checkAdmin().catch(() => {});
+      }
+    });
+
     return () => {
       active = false;
+      subscription?.unsubscribe();
     };
-  }, [location.pathname, onUserVerified]);
+  }, [checkAdmin]);
 
   if (state.status === 'CHECKING') {
     return (
@@ -64,7 +91,6 @@ export default function AdminRouteGuard({ onUserVerified, children }) {
   }
 
   if (state.status === 'NON_ADMIN') {
-    // Redirect authenticated non-admin users away from Admin routes
     const fallback = state.profile?.role === 'VENDOR' ? '/partner' : '/marketplace';
     return <Navigate to={fallback} replace />;
   }
@@ -86,7 +112,7 @@ export default function AdminRouteGuard({ onUserVerified, children }) {
             type="button"
             onClick={async () => {
               await signOutAccount();
-              window.location.href = '/login';
+              navigate('/login', { replace: true });
             }}
             className="btn-stitch-primary mt-6 w-full"
           >

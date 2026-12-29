@@ -338,31 +338,19 @@ export default function LandingPage() {
               </h3>
               <ul className="mt-3 space-y-2 font-body text-body-sm text-light-on-surface-variant">
                 <li>
-                  <a
-                    href="#terms"
-                    onClick={(e) => e.preventDefault()}
-                    className="hover:text-light-primary"
-                  >
-                    Terms of Service
+                  <a href="#popular-picks" className="hover:text-light-primary">
+                    Terms &amp; Direct UPI Policy
                   </a>
                 </li>
                 <li>
-                  <a
-                    href="#privacy"
-                    onClick={(e) => e.preventDefault()}
-                    className="hover:text-light-primary"
-                  >
-                    Privacy Policy
+                  <a href="#how-it-works" className="hover:text-light-primary">
+                    How It Works &amp; Privacy
                   </a>
                 </li>
                 <li>
-                  <a
-                    href="#hygiene"
-                    onClick={(e) => e.preventDefault()}
-                    className="hover:text-light-primary"
-                  >
-                    Hygiene Standards
-                  </a>
+                  <Link to="/marketplace" className="hover:text-light-primary">
+                    Hygiene Verified Stalls
+                  </Link>
                 </li>
               </ul>
             </div>

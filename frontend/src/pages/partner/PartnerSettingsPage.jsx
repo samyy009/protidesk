@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import { AlertOctagon, CloudRain, QrCode, Store } from 'lucide-react';
 import QrStandeeModal from '../../components/QrStandeeModal';
@@ -18,6 +18,11 @@ export default function PartnerSettingsPage() {
   const [showQr, setShowQr] = useState(false);
   const [msg, setMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+
+  useEffect(() => {
+    setUpiId(stall.upi_id || '');
+    setSlotCapacity(String(stall.slot_capacity || 15));
+  }, [stall.id, stall.upi_id, stall.slot_capacity]);
 
   const handleSave = async (e) => {
     e.preventDefault();
@@ -218,6 +223,7 @@ export default function PartnerSettingsPage() {
             name: stall.name,
             landmark: stall.landmark || '',
             upiId: stall.upi_id || '',
+            verifiedClean: Boolean(stall.verified_clean),
             category: stall.category === 'POPUP_BOWLS' ? 'popup' : 'budget',
           }}
           onClose={() => setShowQr(false)}
