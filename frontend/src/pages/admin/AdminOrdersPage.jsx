@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { useOutletContext } from 'react-router-dom';
 import { ReceiptText, X } from 'lucide-react';
 import {
   DashboardLoading,
@@ -23,6 +24,7 @@ function badgeClass(label) {
 }
 
 export default function AdminOrdersPage() {
+  const { realtimeTick = 0 } = useOutletContext() || {};
   const [stalls, setStalls] = useState([]);
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -32,23 +34,23 @@ export default function AdminOrdersPage() {
   const [status, setStatus] = useState('ALL');
   const [selected, setSelected] = useState(null);
 
-  const load = async (filters = { date, stallId, status }) => {
-    setLoading(true);
+  const load = async (filters = { date, stallId, status }, { silent = false } = {}) => {
+    if (!silent) setLoading(true);
     setErrorMsg('');
     try {
       const res = await fetchAdminOrders(filters);
       setStalls(res.stalls);
       setOrders(res.orders);
     } catch (err) {
-      setErrorMsg(err.message || 'Could not load orders.');
+      if (!silent) setErrorMsg(err.message || 'Could not load orders.');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
   useEffect(() => {
-    load();
-  }, []);
+    load({ date, stallId, status }, { silent: realtimeTick > 0 });
+  }, [realtimeTick]);
 
   const handleApply = (e) => {
     e.preventDefault();

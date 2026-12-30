@@ -72,9 +72,11 @@ export default function AdminLayout({ adminUser, onLogoutComplete }) {
   const [pendingAppsCount, setPendingAppsCount] = useState(0);
   const [pendingChangesCount, setPendingChangesCount] = useState(0);
   const [headerActions, setHeaderActions] = useState(null);
+  const [realtimeTick, setRealtimeTick] = useState(0);
 
   useEffect(() => {
     let active = true;
+    let timer = null;
     const refreshBadges = () => {
       fetchAdminOverviewData()
         .then((res) => {
@@ -85,16 +87,30 @@ export default function AdminLayout({ adminUser, onLogoutComplete }) {
         })
         .catch(() => {});
     };
+    const scheduleSync = () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (!active) return;
+        refreshBadges();
+        setRealtimeTick((t) => t + 1);
+      }, 250);
+    };
     refreshBadges();
 
     const unsub = subscribeToProtiDeskRealtime({
       channelName: 'admin-layout-badges',
-      onChangeRequestChange: refreshBadges,
-      onPartnerAppChange: refreshBadges,
-      onHygieneChange: refreshBadges,
+      onStallChange: scheduleSync,
+      onMenuItemChange: scheduleSync,
+      onOrderChange: scheduleSync,
+      onZoneChange: scheduleSync,
+      onClearOutChange: scheduleSync,
+      onChangeRequestChange: scheduleSync,
+      onPartnerAppChange: scheduleSync,
+      onHygieneChange: scheduleSync,
     });
     return () => {
       active = false;
+      if (timer) clearTimeout(timer);
       unsub();
     };
   }, []);
@@ -179,6 +195,7 @@ export default function AdminLayout({ adminUser, onLogoutComplete }) {
           setHeaderActions,
           setPendingAppsCount,
           setPendingChangesCount,
+          realtimeTick,
         }}
       />
     </DashboardShell>

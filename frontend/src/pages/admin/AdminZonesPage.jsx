@@ -10,7 +10,7 @@ import {
 import { fetchAdminZonesData, upsertZone } from '../../services/dashboardService';
 
 export default function AdminZonesPage() {
-  const { setHeaderActions } = useOutletContext() || {};
+  const { setHeaderActions, realtimeTick = 0 } = useOutletContext() || {};
   const [zones, setZones] = useState([]);
   const [stalls, setStalls] = useState([]);
   const [selectedZoneId, setSelectedZoneId] = useState(null);
@@ -25,8 +25,8 @@ export default function AdminZonesPage() {
     radius_meters: 1000,
   });
 
-  const load = async () => {
-    setLoading(true);
+  const load = async ({ silent = false } = {}) => {
+    if (!silent) setLoading(true);
     setErrorMsg('');
     try {
       const res = await fetchAdminZonesData();
@@ -36,15 +36,15 @@ export default function AdminZonesPage() {
         setSelectedZoneId(res.zones[0].id);
       }
     } catch (err) {
-      setErrorMsg(err.message || 'Could not load zones.');
+      if (!silent) setErrorMsg(err.message || 'Could not load zones.');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
   useEffect(() => {
-    load();
-  }, []);
+    load({ silent: realtimeTick > 0 });
+  }, [realtimeTick]);
 
   useEffect(() => {
     setHeaderActions?.(

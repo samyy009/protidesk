@@ -412,6 +412,7 @@ try {
 
   let rtStatus = null;
   const unsub = rt.subscribeToProtiDeskRealtime({
+    onClearOutChange: () => {},
     onStatus: (s) => {
       rtStatus = s;
     },
@@ -419,6 +420,14 @@ try {
   assert.equal(rtStatus, 'LOCAL');
   assert.equal(typeof unsub, 'function');
   unsub();
+
+  const fsMod = await import('node:fs');
+  const rtSrc = fsMod.readFileSync(path.join(frontendDir, 'src', 'services', 'realtimeService.js'), 'utf8');
+  assert.match(rtSrc, /table:\s*'clear_out_offers'/, 'realtimeService must subscribe to clear_out_offers');
+  const appSrc = fsMod.readFileSync(path.join(frontendDir, 'src', 'App.jsx'), 'utf8');
+  assert.match(appSrc, /onAuthStateChange/, 'App.jsx must re-hydrate live data on auth state changes');
+  const adminLayoutSrc = fsMod.readFileSync(path.join(frontendDir, 'src', 'pages', 'admin', 'AdminLayout.jsx'), 'utf8');
+  assert.match(adminLayoutSrc, /realtimeTick/, 'AdminLayout must propagate realtimeTick to subpages');
 
   const origFetch = globalThis.fetch;
   let fetchCalls = 0;

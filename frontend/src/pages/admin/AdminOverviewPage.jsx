@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useOutletContext } from 'react-router-dom';
 import {
   ChevronRight,
   ClipboardCheck,
@@ -35,6 +35,7 @@ function getOrderBadgeClass(label) {
 }
 
 export default function AdminOverviewPage() {
+  const { realtimeTick = 0 } = useOutletContext() || {};
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
@@ -46,7 +47,7 @@ export default function AdminOverviewPage() {
         if (active) setData(res);
       })
       .catch((err) => {
-        if (active) setErrorMsg(err.message || 'Failed to load overview metrics.');
+        if (active && realtimeTick === 0) setErrorMsg(err.message || 'Failed to load overview metrics.');
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -54,7 +55,7 @@ export default function AdminOverviewPage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [realtimeTick]);
 
   if (loading) return <DashboardLoading label="Loading marketplace overview..." />;
 

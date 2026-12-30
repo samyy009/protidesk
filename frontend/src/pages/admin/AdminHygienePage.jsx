@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { useOutletContext } from 'react-router-dom';
 import { CheckCircle2, ShieldCheck } from 'lucide-react';
 import {
   DashboardLoading,
@@ -13,6 +14,7 @@ import {
 } from '../../services/dashboardService';
 
 export default function AdminHygienePage() {
+  const { realtimeTick = 0 } = useOutletContext() || {};
   const [stalls, setStalls] = useState([]);
   const [inspections, setInspections] = useState([]);
   const [migrationMissing, setMigrationMissing] = useState(false);
@@ -20,8 +22,8 @@ export default function AdminHygienePage() {
   const [errorMsg, setErrorMsg] = useState('');
   const [busyId, setBusyId] = useState(null);
 
-  const load = async () => {
-    setLoading(true);
+  const load = async ({ silent = false } = {}) => {
+    if (!silent) setLoading(true);
     setErrorMsg('');
     try {
       const res = await fetchAdminHygieneData();
@@ -29,15 +31,15 @@ export default function AdminHygienePage() {
       setInspections(res.inspections);
       setMigrationMissing(res.migrationMissing);
     } catch (err) {
-      setErrorMsg(err.message || 'Could not load hygiene compliance records.');
+      if (!silent) setErrorMsg(err.message || 'Could not load hygiene compliance records.');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
   useEffect(() => {
-    load();
-  }, []);
+    load({ silent: realtimeTick > 0 });
+  }, [realtimeTick]);
 
   if (loading) return <DashboardLoading label="Loading hygiene & compliance data..." />;
 

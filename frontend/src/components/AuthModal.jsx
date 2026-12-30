@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { X, ShieldCheck, MapPin, Navigation, Mail, Sparkles } from 'lucide-react';
 import { isSupabaseConfigured, supabase, upsertAppUserProfile } from '../services/supabaseClient';
+import { fetchTrustedAccessProfile } from '../services/authService';
 import StallMap from './StallMap';
 
 const ROUTINES = [
@@ -22,6 +23,7 @@ export default function AuthModal({
   onSavePins,
 }) {
   const [email, setEmail] = useState('');
+  const [fullName, setFullName] = useState('');
   const [password, setPassword] = useState('');
   const [authMode, setAuthMode] = useState('magic'); // magic | password | signup
   const [statusMsg, setStatusMsg] = useState('');
@@ -59,36 +61,47 @@ export default function AuthModal({
         if (error) throw error;
         setStatusMsg('Magic link sent! Check your email inbox to sign in.');
       } else if (authMode === 'signup') {
+        const cleanName = fullName.trim() || email.split('@')[0];
         const { data, error } = await supabase.auth.signUp({
           email,
           password,
-          options: { data: { role: 'BUYER' } },
+          options: { data: { full_name: cleanName } },
         });
         if (error) throw error;
-        if (data.user) {
-          await upsertAppUserProfile(data.user, 'BUYER', selectedRoutine).catch(() => {});
+        if (data.user && data.session) {
+          const profile = await upsertAppUserProfile(data.user, 'BUYER', selectedRoutine).catch(() => null);
           onAuthSuccess({
-            id: data.user.id,
-            name: email.split('@')[0],
-            email,
-            role: 'BUYER',
+            id: profile?.id || data.user.id,
+            authUid: data.user.id,
+            name: profile?.full_name || cleanName,
+            email: profile?.email || email,
+            role: profile?.role || 'BUYER',
             routineMode: selectedRoutine,
             mode: 'SUPABASE',
           });
+          onClose();
         }
         setStatusMsg(
           data.session
             ? 'Account created & signed in!'
-            : 'Confirmation email sent! Check your inbox to activate.'
+            : 'Confirmation email sent! Check your inbox to activate before signing in.'
         );
       } else {
         const { data, error } = await supabase.auth.signInWithPassword({ email, password });
         if (error) throw error;
+        const profile = await fetchTrustedAccessProfile(data.user.id).catch(() => null);
+        if (!profile) {
+          throw new Error('Account profile not ready yet. Please finish signing in via /login.');
+        }
         onAuthSuccess({
-          id: data.user.id,
-          name: data.user.email.split('@')[0],
-          email: data.user.email,
-          role: 'BUYER',
+          id: profile.id,
+          authUid: data.user.id,
+          name: profile.full_name || data.user.email.split('@')[0],
+          email: profile.email || data.user.email,
+          phone: profile.phone || '',
+          role: profile.role || 'BUYER',
+          partnerStatus: profile.partner_status || null,
+          isSuspended: Boolean(profile.is_suspended),
           routineMode: selectedRoutine,
           mode: 'SUPABASE',
         });
@@ -304,6 +317,16 @@ export default function AuthModal({
               </div>
             </div>
             {/* Partner and Admin roles are verified strictly on /login */}
+            {authMode === 'signup' && (
+              <input
+                type="text"
+                required
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+                placeholder="Full name"
+                className="w-full rounded-full border border-pd-outline-variant bg-pd-surface-low px-4 py-2 text-sm text-pd-ink focus:border-pd-primary focus:outline-none"
+              />
+            )}
             <input
               type="email"
               required
@@ -316,10 +339,10 @@ export default function AuthModal({
               <input
                 type="password"
                 required
-                minLength={6}
+                minLength={8}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="Password (min 6 chars)"
+                placeholder="Password (min 8 chars)"
                 className="w-full rounded-full border border-pd-outline-variant bg-pd-surface-low px-4 py-2 text-sm text-pd-ink focus:border-pd-primary focus:outline-none"
               />
             )}

@@ -178,7 +178,9 @@ export default function BuyerApp({
   };
 
   const buildUpiLink = (stall, amount, code) => {
-    const pa = encodeURIComponent(stall?.upiId || 'protidesk@upi');
+    const rawUpi = String(stall?.upiId || '').trim();
+    if (!rawUpi) return '';
+    const pa = encodeURIComponent(rawUpi);
     const pn = encodeURIComponent(stall?.name || 'ProtiDesk Stall');
     const tn = encodeURIComponent(`ProtiDesk Pickup #${code}`);
     return `upi://pay?pa=${pa}&pn=${pn}&am=${amount}&cu=INR&tn=${tn}`;
@@ -1744,48 +1746,61 @@ export default function BuyerApp({
               {upiOrder.order.itemName} · Slot {upiOrder.order.slot}
             </p>
 
-            <div className="mx-auto my-4 inline-flex flex-col items-center rounded-lg border border-light-outline-variant bg-light-surface-container-low p-3.5">
-              <QRCodeSVG
-                value={buildUpiLink(upiOrder.stall, upiOrder.amount, upiOrder.order.code)}
-                size={156}
-                level="M"
-                fgColor="#191C1B"
-              />
-              <p className="mt-2 font-headline text-title-lg text-light-on-surface tabular-nums">
-                ₹{upiOrder.amount}
-              </p>
-            </div>
+            {(() => {
+              const upiUrl = buildUpiLink(upiOrder.stall, upiOrder.amount, upiOrder.order.code);
+              if (!upiUrl) {
+                return (
+                  <div className="my-4 rounded-lg border border-light-secondary/30 bg-warm-tint p-4 text-center">
+                    <p className="font-label text-label-md text-light-secondary">
+                      Pay at Stall Counter
+                    </p>
+                    <p className="mt-1 font-body text-body-sm text-light-on-surface-variant">
+                      This stall has not configured a UPI ID yet. Pay ₹{upiOrder.amount} directly on pickup.
+                    </p>
+                  </div>
+                );
+              }
+              return (
+                <>
+                  <div className="mx-auto my-4 inline-flex flex-col items-center rounded-lg border border-light-outline-variant bg-light-surface-container-low p-3.5">
+                    <QRCodeSVG value={upiUrl} size={156} level="M" fgColor="#191C1B" />
+                    <p className="mt-2 font-headline text-title-lg text-light-on-surface tabular-nums">
+                      ₹{upiOrder.amount}
+                    </p>
+                  </div>
 
-            <div className="flex items-center justify-between gap-2 rounded-full border border-light-outline-variant bg-light-surface-container-low px-4 py-2 font-mono text-mono-sm">
-              <span className="truncate text-light-on-surface">
-                {upiOrder.stall.upiId}
-              </span>
-              <button
-                type="button"
-                onClick={() => copyUpi(upiOrder.stall.upiId)}
-                className="inline-flex shrink-0 items-center gap-1 font-label text-label-sm text-light-primary"
-              >
-                {copiedUpi ? (
-                  <>
-                    <Check className="h-3.5 w-3.5" /> Copied
-                  </>
-                ) : (
-                  <>
-                    <Copy className="h-3.5 w-3.5" /> Copy
-                  </>
-                )}
-              </button>
-            </div>
+                  <div className="flex items-center justify-between gap-2 rounded-full border border-light-outline-variant bg-light-surface-container-low px-4 py-2 font-mono text-mono-sm">
+                    <span className="truncate text-light-on-surface">
+                      {upiOrder.stall.upiId}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => copyUpi(upiOrder.stall.upiId)}
+                      className="inline-flex shrink-0 items-center gap-1 font-label text-label-sm text-light-primary"
+                    >
+                      {copiedUpi ? (
+                        <>
+                          <Check className="h-3.5 w-3.5" /> Copied
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3.5 w-3.5" /> Copy
+                        </>
+                      )}
+                    </button>
+                  </div>
 
-            <a
-              href={buildUpiLink(upiOrder.stall, upiOrder.amount, upiOrder.order.code)}
-              className="btn-stitch-primary mt-3 w-full py-3"
-            >
-              <Smartphone className="h-4 w-4" />
-              Open UPI App (GPay / PhonePe)
-            </a>
+                  <a href={upiUrl} className="btn-stitch-primary mt-3 w-full py-3">
+                    <Smartphone className="h-4 w-4" />
+                    Open UPI App (GPay / PhonePe)
+                  </a>
+                </>
+              );
+            })()}
 
-            {onClaimOrderPaid && upiOrder.order.paymentStatus !== 'CLAIMED_PAID' && (
+            {onClaimOrderPaid &&
+              upiOrder.stall.upiId &&
+              upiOrder.order.paymentStatus !== 'CLAIMED_PAID' && (
               <button
                 type="button"
                 onClick={() => {

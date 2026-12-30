@@ -41,7 +41,7 @@ function fssaiPillClass(s) {
 }
 
 export default function AdminApplicationsPage() {
-  const { setPendingAppsCount } = useOutletContext() || {};
+  const { setPendingAppsCount, realtimeTick = 0 } = useOutletContext() || {};
   const [rows, setRows] = useState([]);
   const [migrationMissing, setMigrationMissing] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -52,8 +52,8 @@ export default function AdminApplicationsPage() {
   const [reviewNotes, setReviewNotes] = useState('');
   const [busyId, setBusyId] = useState(null);
 
-  const load = async () => {
-    setLoading(true);
+  const load = async ({ silent = false } = {}) => {
+    if (!silent) setLoading(true);
     setErrorMsg('');
     try {
       const res = await fetchPartnerApplications();
@@ -61,15 +61,15 @@ export default function AdminApplicationsPage() {
       setMigrationMissing(res.migrationMissing);
       setPendingAppsCount?.(res.rows.filter((r) => r.status === 'PENDING').length);
     } catch (err) {
-      setErrorMsg(err.message || 'Could not load partner applications.');
+      if (!silent) setErrorMsg(err.message || 'Could not load partner applications.');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
   useEffect(() => {
-    load();
-  }, []);
+    load({ silent: realtimeTick > 0 });
+  }, [realtimeTick]);
 
   const counts = useMemo(() => {
     return {

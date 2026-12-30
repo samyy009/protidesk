@@ -23,6 +23,7 @@ import {
   supabase,
 } from './services/supabaseClient';
 import { subscribeToProtiDeskRealtime } from './services/realtimeService';
+import { fetchTrustedAccessProfile } from './services/authService';
 import { playOrderChime } from './services/audioService';
 import { LANGUAGES } from './i18n/translations';
 import BuyerApp from './pages/buyer/BuyerApp';
@@ -203,15 +204,15 @@ export default function App() {
   }, [pushToast]);
 
   // Hydrate initial PostgreSQL data when Supabase is configured
-  useEffect(() => {
-    if (!isSupabaseConfigured) {
-      setStallsLoading(false);
-      return;
-    }
-    let cancelled = false;
-    fetchInitialProtiDeskData()
-      .then((res) => {
-        if (cancelled || !res) return;
+  const hydrateFromSupabase = useCallback(
+    async ({ silent = false } = {}) => {
+      if (!isSupabaseConfigured) {
+        if (!silent) setStallsLoading(false);
+        return;
+      }
+      try {
+        const res = await fetchInitialProtiDeskData();
+        if (!res) return;
         if (res.zone) {
           setZone((prev) =>
             prev?.id && res.zones?.some((z) => z.id === prev.id) ? prev : res.zone
@@ -219,34 +220,88 @@ export default function App() {
         }
         if (res.stalls.length > 0) {
           setStalls(res.stalls);
-          if (res.hasSession || res.orders.length > 0) {
-            setOrders(res.orders);
-          }
-          if (res.hasSession || res.passes.length > 0) {
-            setPasses(res.passes);
-          }
         }
-      })
-      .catch((err) => {
-        if (cancelled) return;
-        pushToast({
-          type: 'warning',
-          title: 'Supabase Read Fallback',
-          message: `${err?.message || 'Using local cache'}. Check schema.sql & .env.`,
-        });
-      })
-      .finally(() => {
-        if (!cancelled) setStallsLoading(false);
-      });
+        if (res.hasSession) {
+          setOrders(res.orders);
+          setPasses(res.passes);
+        } else {
+          setOrders([]);
+          setPasses([]);
+        }
+      } catch (err) {
+        if (!silent) {
+          pushToast({
+            type: 'warning',
+            title: 'Supabase Read Fallback',
+            message: `${err?.message || 'Using local cache'}. Check schema.sql & .env.`,
+          });
+        }
+      } finally {
+        if (!silent) setStallsLoading(false);
+      }
+    },
+    [pushToast]
+  );
+
+  useEffect(() => {
+    hydrateFromSupabase();
+  }, [hydrateFromSupabase]);
+
+  // Keep user session & live DB orders/passes synced across login/logout without manual reload
+  useEffect(() => {
+    if (!isSupabaseConfigured || !supabase) return;
+    let active = true;
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!active) return;
+      if (event === 'SIGNED_OUT') {
+        setUser(DEFAULT_GUEST_USER);
+        setOrders([]);
+        setPasses([]);
+        hydrateFromSupabase({ silent: true });
+        return;
+      }
+      if ((event === 'SIGNED_IN' || event === 'USER_UPDATED') && session?.user) {
+        fetchTrustedAccessProfile(session.user.id)
+          .then((profile) => {
+            if (!active || !profile) return;
+            setUser({
+              id: profile.id,
+              authUid: session.user.id,
+              name: profile.full_name || session.user.email?.split('@')[0] || 'ProtiDesk User',
+              email: profile.email || session.user.email,
+              phone: profile.phone || '',
+              role: profile.role || 'BUYER',
+              partnerStatus: profile.partner_status || null,
+              isSuspended: Boolean(profile.is_suspended),
+              mode: 'SUPABASE',
+            });
+          })
+          .catch(() => {})
+          .finally(() => {
+            if (active) hydrateFromSupabase({ silent: true });
+          });
+      }
+    });
+
     return () => {
-      cancelled = true;
+      active = false;
+      subscription?.unsubscribe();
     };
-  }, [pushToast]);
+  }, [hydrateFromSupabase]);
 
   // Supabase Realtime subscriptions (buyer/public live catalog & order tracker)
   useEffect(() => {
     const unsubscribe = subscribeToProtiDeskRealtime({
       channelName: 'app-buyer-sync',
+      onClearOutChange: () => {
+        hydrateFromSupabase({ silent: true });
+      },
+      onZoneChange: () => {
+        hydrateFromSupabase({ silent: true });
+      },
       onStallChange: (payload) => {
         if (payload.eventType === 'DELETE') {
           const oldId = payload.old?.id;
@@ -355,7 +410,7 @@ export default function App() {
       },
     });
     return unsubscribe;
-  }, [pushToast, isBuyerRoute]);
+  }, [pushToast, isBuyerRoute, hydrateFromSupabase]);
 
   const handlePlaceOrder = (
     stallId,
@@ -451,49 +506,80 @@ export default function App() {
     setOrders((prev) => [newOrder, ...prev]);
 
     if (user?.mode === 'SUPABASE') {
-      placeOrderAtomicInSupabase(newOrder).catch((err) => {
-        // Roll back optimistic UI update cleanly on server rejection
-        selfOrderIdsRef.current.delete(newOrder.id);
-        setOrders((prev) => prev.filter((o) => o.id !== newOrder.id));
-        setStalls((prev) =>
-          prev.map((s) =>
-            s.id === stallId
-              ? {
-                  ...s,
-                  clearOutSavedCount: prevSavedCount,
-                  items: s.items.map((i) =>
-                    i.id === item.id ? { ...i, stock: prevStock, sold: prevSold } : i
-                  ),
-                }
-              : s
-          )
-        );
-        pushToast({
-          type: 'error',
-          title: 'Order Not Confirmed',
-          message: err?.message || 'Could not confirm order on server. Stock restored.',
-        });
+      pushToast({
+        type: 'info',
+        title: `Confirming #${code}...`,
+        message: `Reserving ${item.name} · ${slot} on server.`,
       });
+      placeOrderAtomicInSupabase(newOrder)
+        .then((res) => {
+          const confirmedPrice = res?.result?.unit_price_inr ?? unitPrice;
+          const remainingStock =
+            typeof res?.result?.remaining_stock === 'number'
+              ? res.result.remaining_stock
+              : nextStock;
+          setOrders((prev) =>
+            prev.map((o) =>
+              o.id === newOrder.id ? { ...o, unitPrice: confirmedPrice } : o
+            )
+          );
+          playOrderChime('order');
+          pushToast({
+            type: 'success',
+            title: `Pickup Code #${code} Confirmed`,
+            message: `${item.name} · ${slot} at ${targetStall.name}`,
+          });
+          if (remainingStock > 0 && remainingStock <= 3) {
+            pushToast({
+              type: 'warning',
+              title: 'Low Stock Warning',
+              message: `Only ${remainingStock} ${item.name} left at ${targetStall.name}!`,
+            });
+          }
+        })
+        .catch((err) => {
+          // Roll back optimistic UI update cleanly on server rejection
+          selfOrderIdsRef.current.delete(newOrder.id);
+          setOrders((prev) => prev.filter((o) => o.id !== newOrder.id));
+          setStalls((prev) =>
+            prev.map((s) =>
+              s.id === stallId
+                ? {
+                    ...s,
+                    clearOutSavedCount: prevSavedCount,
+                    items: s.items.map((i) =>
+                      i.id === item.id ? { ...i, stock: prevStock, sold: prevSold } : i
+                    ),
+                  }
+                : s
+            )
+          );
+          pushToast({
+            type: 'error',
+            title: 'Order Not Confirmed',
+            message: err?.message || 'Could not confirm order on server. Stock restored.',
+          });
+        });
     } else if (isSupabaseConfigured) {
       pushToast({
         type: 'info',
-        title: 'Local Preview Order',
-        message: 'Sign in so this order syncs live to the Food Partner Hub.',
+        title: `Local Preview #${code} (Not Sent)`,
+        message: 'Sign in so orders save to Supabase and reach the Food Partner Hub.',
       });
-    }
-
-    playOrderChime('order');
-    pushToast({
-      type: 'success',
-      title: `Pickup Code #${code} Confirmed`,
-      message: `${item.name} · ${slot} at ${targetStall.name}`,
-    });
-    if (nextStock > 0 && nextStock <= 3) {
+    } else {
+      playOrderChime('order');
       pushToast({
-        type: 'warning',
-        title: 'Low Stock Warning',
-        message: `Only ${nextStock} ${item.name} left at ${targetStall.name}!`,
+        type: 'success',
+        title: `Pickup Code #${code} Confirmed`,
+        message: `${item.name} · ${slot} at ${targetStall.name}`,
       });
+      if (nextStock > 0 && nextStock <= 3) {
+        pushToast({
+          type: 'warning',
+          title: 'Low Stock Warning',
+          message: `Only ${nextStock} ${item.name} left at ${targetStall.name}!`,
+        });
+      }
     }
     return newOrder;
   };

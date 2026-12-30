@@ -22,7 +22,7 @@ import {
 } from '../../services/dashboardService';
 
 export default function AdminPartnersPage({ mode = 'partners' }) {
-  const { setHeaderActions } = useOutletContext() || {};
+  const { setHeaderActions, realtimeTick = 0 } = useOutletContext() || {};
   const [rows, setRows] = useState([]);
   const [zones, setZones] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -46,8 +46,8 @@ export default function AdminPartnersPage({ mode = 'partners' }) {
     zone_id: '',
   });
 
-  const load = async () => {
-    setLoading(true);
+  const load = async ({ silent = false } = {}) => {
+    if (!silent) setLoading(true);
     setErrorMsg('');
     try {
       const res = await fetchAdminPartnersAndStalls();
@@ -57,15 +57,15 @@ export default function AdminPartnersPage({ mode = 'partners' }) {
         setDraft((prev) => ({ ...prev, zone_id: res.zones[0].id }));
       }
     } catch (err) {
-      setErrorMsg(err.message || 'Could not load partners and stalls.');
+      if (!silent) setErrorMsg(err.message || 'Could not load partners and stalls.');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
   useEffect(() => {
-    load();
-  }, []);
+    load({ silent: realtimeTick > 0 });
+  }, [realtimeTick]);
 
   useEffect(() => {
     setHeaderActions?.(
