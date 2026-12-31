@@ -35,6 +35,51 @@ import { playOrderChime } from '../../services/audioService';
 import { flushOfflineQueue, getOfflineQueue } from '../../services/offlineSync';
 import { LANGUAGES } from '../../i18n/translations';
 
+const PARTNER_I18N = {
+  en: {
+    portal: 'Partner Hub',
+    dashboard: 'Dashboard',
+    orders: 'Orders',
+    menu: 'Menu Management',
+    inventory: 'Inventory / Stock',
+    earnings: 'Sales & Earnings',
+    location: 'Stall Location',
+    clearOut: 'Clear-Out Offers',
+    requests: 'Change Requests',
+    analytics: 'Analytics',
+    settings: 'Settings',
+    titleHome: 'Partner Dashboard',
+  },
+  hi: {
+    portal: 'पार्टनर हब',
+    dashboard: 'डैशबोर्ड',
+    orders: 'ऑर्डर',
+    menu: 'मेनू प्रबंधन',
+    inventory: 'स्टॉक / इन्वेंटरी',
+    earnings: 'बिक्री और कमाई',
+    location: 'स्टॉल स्थान',
+    clearOut: 'क्लियर-आउट ऑफर',
+    requests: 'बदलाव अनुरोध',
+    analytics: 'विश्लेषण',
+    settings: 'सेटिंग्स',
+    titleHome: 'पार्टनर डैशबोर्ड',
+  },
+  kn: {
+    portal: 'ಪಾರ್ಟ್ನರ್ ಹಬ್',
+    dashboard: 'ಡ್ಯಾಶ್‌ಬೋರ್ಡ್',
+    orders: 'ಆರ್ಡರ್‌ಗಳು',
+    menu: 'ಮೆನು ನಿರ್ವಹಣೆ',
+    inventory: 'ಸ್ಟಾಕ್ / ದಾಸ್ತಾನು',
+    earnings: 'ಮಾರಾಟ ಮತ್ತು ಗಳಿಕೆ',
+    location: 'ಸ್ಟಾಲ್ ಸ್ಥಳ',
+    clearOut: 'ಕ್ಲಿಯರ್-ಔಟ್ ಆಫರ್',
+    requests: 'ಬದಲಾವಣೆ ವಿನಂತಿ',
+    analytics: 'ವಿಶ್ಲೇಷಣೆ',
+    settings: 'ಸೆಟ್ಟಿಂಗ್‌ಗಳು',
+    titleHome: 'ಪಾರ್ಟ್ನರ್ ಡ್ಯಾಶ್‌ಬೋರ್ಡ್',
+  },
+};
+
 const ROUTE_META = {
   '/partner': { title: 'Partner Dashboard' },
   '/partner/orders': {
@@ -222,8 +267,31 @@ export default function PartnerLayout({
   ).length;
 
   const currentLang = LANGUAGES.find((l) => l.id === lang) || LANGUAGES[0];
+  const pt = PARTNER_I18N[lang] || PARTNER_I18N.en;
 
   const meta = ROUTE_META[location.pathname] || ROUTE_META['/partner'];
+  const localizedTitle =
+    location.pathname === '/partner'
+      ? pt.titleHome
+      : location.pathname === '/partner/orders'
+      ? pt.orders
+      : location.pathname === '/partner/menu'
+      ? pt.menu
+      : location.pathname === '/partner/inventory'
+      ? pt.inventory
+      : location.pathname === '/partner/earnings'
+      ? pt.earnings
+      : location.pathname === '/partner/location'
+      ? pt.location
+      : location.pathname === '/partner/clear-out'
+      ? pt.clearOut
+      : location.pathname === '/partner/requests'
+      ? pt.requests
+      : location.pathname === '/partner/analytics'
+      ? pt.analytics
+      : location.pathname === '/partner/settings'
+      ? pt.settings
+      : meta.title;
   const subtitle =
     location.pathname === '/partner'
       ? stall
@@ -232,21 +300,21 @@ export default function PartnerLayout({
       : meta.subtitle;
 
   const navItems = [
-    { to: '/partner', label: 'Dashboard', icon: LayoutDashboard, end: true },
-    { to: '/partner/orders', label: 'Orders', icon: ReceiptText, badge: activeOrderCount },
-    { to: '/partner/menu', label: 'Menu Management', icon: UtensilsCrossed },
-    { to: '/partner/inventory', label: 'Inventory / Stock', icon: Package },
-    { to: '/partner/earnings', label: 'Sales & Earnings', icon: IndianRupee },
-    { to: '/partner/location', label: 'Stall Location', icon: MapPin },
-    { to: '/partner/clear-out', label: 'Clear-Out Offers', icon: Tag },
+    { to: '/partner', label: pt.dashboard, icon: LayoutDashboard, end: true },
+    { to: '/partner/orders', label: pt.orders, icon: ReceiptText, badge: activeOrderCount },
+    { to: '/partner/menu', label: pt.menu, icon: UtensilsCrossed },
+    { to: '/partner/inventory', label: pt.inventory, icon: Package },
+    { to: '/partner/earnings', label: pt.earnings, icon: IndianRupee },
+    { to: '/partner/location', label: pt.location, icon: MapPin },
+    { to: '/partner/clear-out', label: pt.clearOut, icon: Tag },
     {
       to: '/partner/requests',
-      label: 'Change Requests',
+      label: pt.requests,
       icon: Clock,
       badge: pendingChangeCount,
     },
-    { to: '/partner/analytics', label: 'Analytics', icon: BarChart3 },
-    { to: '/partner/settings', label: 'Settings', icon: Settings },
+    { to: '/partner/analytics', label: pt.analytics, icon: BarChart3 },
+    { to: '/partner/settings', label: pt.settings, icon: Settings },
   ];
 
   const handleLogout = async () => {
@@ -310,12 +378,12 @@ export default function PartnerLayout({
 
   return (
     <DashboardShell
-      portalLabel="Partner Hub"
+      portalLabel={pt.portal}
       portalAccent="secondary"
       brandIcon={Store}
       brandTo="/partner"
       navItems={navItems}
-      pageTitle={meta.title}
+      pageTitle={localizedTitle}
       pageSubtitle={subtitle}
       headerActions={combinedHeaderActions}
       notifications={notifications}

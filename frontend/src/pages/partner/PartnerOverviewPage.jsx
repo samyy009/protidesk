@@ -14,6 +14,7 @@ import {
   normalizeOrderStatus,
   updatePartnerStall,
 } from '../../services/dashboardService';
+import { getItemImage } from '../../data/foodCatalog';
 
 export default function PartnerOverviewPage() {
   const { stall, setStall, bundle, setHeaderActions } = useOutletContext();
@@ -56,7 +57,9 @@ export default function PartnerOverviewPage() {
             stall.is_open && !stall.emergency_closed ? 'bg-light-primary' : 'bg-light-secondary'
           }`}
         />
-        <span>{stall.is_open && !stall.emergency_closed ? 'Stall Open' : 'Stall Paused'}</span>
+        <span className="hidden sm:inline">
+          {stall.is_open && !stall.emergency_closed ? 'Stall Open' : 'Stall Paused'}
+        </span>
       </button>
     );
     return () => setHeaderActions?.(null);
@@ -344,19 +347,19 @@ export default function PartnerOverviewPage() {
               Add menu items to track your top sellers.
             </p>
           ) : (
-            <div className="grid grid-cols-1 gap-gutter-sm sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-gutter-sm sm:grid-cols-2">
               {topDishes.map((dish) => (
                 <div
                   key={dish.id}
                   className="flex items-center gap-gutter-sm rounded-md border border-light-outline-variant/60 p-3"
                 >
                   <img
-                    src={dish.image_url || '/images/sprouts_chaat.jpg'}
+                    src={getItemImage({ image: dish.image_url, name: dish.name })}
                     alt={dish.name}
                     className="h-12 w-12 shrink-0 rounded-md object-cover"
                   />
                   <div className="min-w-0">
-                    <p className="truncate font-label text-label-md text-light-on-surface">
+                    <p className="font-label text-label-md leading-snug text-light-on-surface">
                       {dish.name}
                     </p>
                     <p className="font-body text-body-sm text-light-primary tabular-nums">

@@ -257,6 +257,7 @@ export default function PartnerClearOutPage() {
             <button
               type="button"
               onClick={() => setShowCreate(false)}
+              aria-label="Close offer form"
               className="flex h-8 w-8 items-center justify-center rounded-full hover:bg-light-surface-container-low"
             >
               <X className="h-5 w-5" />

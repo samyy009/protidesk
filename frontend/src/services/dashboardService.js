@@ -561,12 +561,13 @@ export async function fetchAdminZonesData() {
   const zones = (zonesRes.data || []).map((z) => {
     const zoneStalls = stalls.filter((s) => s.zone_id === z.id);
     const activeCount = zoneStalls.filter((s) => s.approval_status === 'ACTIVE').length;
-    const areaSqKm = Number(z.area_sq_km) || Math.PI * Math.pow((Number(z.radius_meters) || 500) / 1000, 2);
+    const radiusKm = (Number(z.radius_meters) || 500) / 1000;
+    const areaSqKm = Math.PI * radiusKm * radiusKm;
     return {
       ...z,
       activeStallsCount: activeCount,
       totalStallsCount: zoneStalls.length,
-      areaSqKm: Number(areaSqKm.toFixed(1)),
+      areaSqKm: Number(areaSqKm.toFixed(2)),
       density: areaSqKm > 0 ? (activeCount / areaSqKm).toFixed(1) : '0.0',
     };
   });
