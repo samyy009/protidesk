@@ -45,17 +45,17 @@ ProtiDesk ("Gym Fuel. Desk Ready.") is a ₹0-budget hyperlocal PWA connecting m
 | **SEC-04** | **Critical** | Routine Passes RLS | `schema.sql`, `007_production_lockdown.sql` (`guard_routine_pass_write`) | **Fixed & verified live** (`BEFORE INSERT OR UPDATE` guard trigger + tightened `passes_buyer_insert`) |
 | **BUG-02** | **High** | Unsafe Atomic Fallback | `frontend/src/services/supabaseClient.js`, `dashboardService.js` | **Fixed & tested** (removed silent direct-table fallbacks; throws `MIGRATION_REQUIRED`) |
 | **BUG-03** | **High** | Inventory Integrity | `schema.sql`, `007_production_lockdown.sql`, `supabaseClient.js`, `dashboardService.js` | **Fixed & applied live** (dedup + `UNIQUE (stall_id, menu_item_id, log_date)` + `.upsert()`) |
-| **BUG-04** | **High** | Offline Sync Conflicts | `007_production_lockdown.sql` (`adjust_menu_stock`), `PartnerInventoryPage.jsx`, `PartnerLayout.jsx` | **DB RPC live + service wrapper added**; UI consumer switch pending **`@NandeeshMN` approval** |
+| **BUG-04** | **High** | Offline Sync Conflicts | `007_production_lockdown.sql` (`adjust_menu_stock`), `PartnerInventoryPage.jsx`, `PartnerLayout.jsx` | **Fixed** (uses atomic relative `delta` RPC + conflict-safe `ORDER_PICKED_UP` replay) |
 | **SEC-05** | **High** | Function & View Grants | `migrations/automations.sql`, `schema.sql`, `007_production_lockdown.sql` | **Fixed & verified live** (`anon` blocked on `v_next_day_prep_forecast` & `auto_flag_clear_out_candidates`) |
 | **BUG-05** | **High** | Schema Drift & Duplicates | `schema.sql` vs `admin_partner_dashboards.sql` | **Documented in contract below**; `schema.sql` synced with `007` baseline (duplicate aliases retained for backward compat) |
-| **BUG-06** | **High** | Auth Modal Defects | `frontend/src/components/AuthModal.jsx:64-95,310-318` | **Open — pending `@NandeeshMN` approval** |
-| **BUG-07** | **High** | Premature Order Confirm | `frontend/src/App.jsx:445-486` | **Open — pending `@NandeeshMN` approval** |
-| **BUG-08** | **Medium** | UPI Payment Verification | `schema.sql`, `007_production_lockdown.sql`, services, `BuyerApp.jsx:180-185` | **DB + service layer fixed** (`payment_utr`, `payment_verified_at`, `payment_verified_by`, `verify_order_upi_payment()`); UI placeholder VPA fix pending **`@NandeeshMN` approval** |
+| **BUG-06** | **High** | Auth Modal Defects | `frontend/src/components/AuthModal.jsx` | **Fixed** (uses `fetchTrustedAccessProfile()`, `profile.id`, `minLength={8}`, `full_name`, gates `onAuthSuccess` on `data.session`) |
+| **BUG-07** | **High** | Premature Order Confirm | `frontend/src/App.jsx` | **Fixed** (confirmation chime & toast fire after `placeOrderAtomicInSupabase()` resolves; auth state change re-hydrates DB orders/passes) |
+| **BUG-08** | **Medium** | UPI Payment Verification | `schema.sql`, `007_production_lockdown.sql`, `BuyerApp.jsx`, `PartnerOrdersPage.jsx` | **Fixed** (removed `'protidesk@upi'` fallback; Partner Orders has `"Verify Paid"` + optional UTR via `verify_order_upi_payment()`) |
 | **BUG-09** | **Medium** | Admin Metrics / Non-Atomic Ops | `frontend/src/services/dashboardService.js` | **Partially fixed** (`totalOrders` now exact count; `reviewPartnerApplication` approval fails loudly without atomic RPC; `updateStallAdminFields` remains 2-step) |
 | **BUG-10** | **Medium** | `dev_demo_rls.sql` Hazard | `backend/supabase/dev_demo_rls.sql:8-13` | **Fixed** (`RAISE EXCEPTION 'SAFETY ABORT: ...'`) |
 | **BUG-11** | **Medium** | Healthcheck & Schema Guard | `scripts/verify-schema.mjs`, `scripts/db-healthcheck.mjs` | **Fixed & live-verified** (`db-healthcheck.mjs` now detects anon `orders`, `v_next_day_prep_forecast`, and `auto_flag_clear_out_candidates` exposure without mutating DB) |
 | **BUG-12** | **Medium** | CI Keep-Alive Secrets | `.github/workflows/supabase-keepalive.yml:38` | **Open** — flip `REQUIRE_SUPABASE_SECRETS: 'true'` after confirming GitHub Actions Secrets |
-| **LOW-01** | **Low** | Dead Code & Local Hygiene | `BottomNav.jsx:104-156`, `.credentials.local`, 6 merged remote branches | **Open** — `BottomNav` for `@NandeeshMN`; delete `.credentials.local` & prune branches when confirmed |
+| **LOW-01** | **Low** | Dead Code & Local Hygiene | `BottomNav.jsx`, `.credentials.local`, stale merged branches | **Partially fixed** (`BottomNav.jsx` legacy branch removed; `.credentials.local` & stale branches pending manual cleanup) |
 
 ---
 

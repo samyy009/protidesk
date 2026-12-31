@@ -9,7 +9,7 @@ export function createRealtimeTopic(channelName = 'protidesk-live-sync') {
 
 /**
  * Subscribes to Supabase Realtime changes for stalls, menu_items, orders, routine_passes,
- * zones, and partner_change_requests.
+ * zones, clear_out_offers, partner_change_requests, partner_applications, and hygiene_inspections.
  * Each caller receives a uniquely named channel so nested layouts never collide on `.subscribe()`.
  * Gracefully no-ops when running in local/offline mock mode.
  */
@@ -19,6 +19,7 @@ export function subscribeToProtiDeskRealtime({
   onOrderChange,
   onPassChange,
   onZoneChange,
+  onClearOutChange,
   onChangeRequestChange,
   onPartnerAppChange,
   onHygieneChange,
@@ -58,6 +59,11 @@ export function subscribeToProtiDeskRealtime({
       'postgres_changes',
       { event: '*', schema: 'public', table: 'zones' },
       (payload) => onZoneChange && onZoneChange(payload)
+    )
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'clear_out_offers' },
+      (payload) => onClearOutChange && onClearOutChange(payload)
     )
     .on(
       'postgres_changes',

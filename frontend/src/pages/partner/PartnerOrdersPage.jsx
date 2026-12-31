@@ -11,6 +11,7 @@ import {
   normalizeOrderStatus,
   rejectPartnerOrderAtomic,
   updatePartnerOrderStatus,
+  verifyPartnerOrderUpiPayment,
 } from '../../services/dashboardService';
 
 const STATUS_TABS = [
@@ -115,6 +116,33 @@ export default function PartnerOrdersPage() {
       }));
     } catch (err) {
       setErrorMsg(err.message || 'Could not update order status.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleVerifyPayment = async (ord) => {
+    const utr = window.prompt('Enter optional UPI UTR / Ref number (6–32 chars), or leave blank:', '');
+    if (utr === null) return;
+    setBusyId(ord.id);
+    setErrorMsg('');
+    try {
+      const res = await verifyPartnerOrderUpiPayment(ord.id, utr);
+      setBundle((prev) => ({
+        ...prev,
+        orders: prev.orders.map((o) =>
+          o.id === ord.id
+            ? {
+                ...o,
+                payment_status: 'PAID',
+                payment_utr: res?.payment_utr || o.payment_utr || null,
+                payment_verified_at: res?.verified_at || new Date().toISOString(),
+              }
+            : o
+        ),
+      }));
+    } catch (err) {
+      setErrorMsg(err.message || 'Could not verify UPI payment.');
     } finally {
       setBusyId(null);
     }
@@ -243,6 +271,31 @@ export default function PartnerOrdersPage() {
                     <p className="font-body text-body-sm text-light-on-surface-variant">
                       {ord.payment_method || 'UPI'} · Slot {ord.slot_time}
                     </p>
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                      {ord.payment_status === 'PAID' ? (
+                        <span className="rounded-full bg-fresh-tint px-2 py-0.5 font-label text-label-sm text-light-primary">
+                          Verified Paid{ord.payment_utr ? ` · ${ord.payment_utr}` : ''}
+                        </span>
+                      ) : ord.payment_status === 'CLAIMED_PAID' || ord.payment_status === 'UPI_CLAIMED' ? (
+                        <span className="rounded-full bg-warm-tint px-2 py-0.5 font-label text-label-sm text-light-secondary">
+                          Buyer Claimed Paid
+                        </span>
+                      ) : (
+                        <span className="rounded-full bg-light-surface-container px-2 py-0.5 font-label text-label-sm text-light-on-surface-variant">
+                          Pay at Pickup
+                        </span>
+                      )}
+                      {label !== 'Cancelled' && ord.payment_status !== 'PAID' && (
+                        <button
+                          type="button"
+                          disabled={busyId === ord.id}
+                          onClick={() => handleVerifyPayment(ord)}
+                          className="font-label text-label-sm text-light-primary hover:underline disabled:opacity-50"
+                        >
+                          Verify Paid
+                        </button>
+                      )}
+                    </div>
                   </div>
 
                   <ul className="flex flex-col gap-1 border-t border-light-surface-container pt-2 font-body text-body-md text-light-on-surface">

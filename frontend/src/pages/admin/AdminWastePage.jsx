@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { useOutletContext } from 'react-router-dom';
 import { Recycle } from 'lucide-react';
 import {
   DashboardLoading,
@@ -8,6 +9,7 @@ import {
 import { fetchAdminWasteData, formatINR } from '../../services/dashboardService';
 
 export default function AdminWastePage() {
+  const { realtimeTick = 0 } = useOutletContext() || {};
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
@@ -19,7 +21,7 @@ export default function AdminWastePage() {
         if (active) setData(res);
       })
       .catch((err) => {
-        if (active) setErrorMsg(err.message || 'Could not load waste monitoring data.');
+        if (active && realtimeTick === 0) setErrorMsg(err.message || 'Could not load waste monitoring data.');
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -27,7 +29,7 @@ export default function AdminWastePage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [realtimeTick]);
 
   if (loading) return <DashboardLoading label="Loading waste monitoring metrics..." />;
   if (errorMsg) return <DataStateNotice type="error" title="Error" description={errorMsg} />;

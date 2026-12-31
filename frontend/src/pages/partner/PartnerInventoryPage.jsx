@@ -6,8 +6,8 @@ import {
   EmptyStateCard,
 } from '../../components/dashboard/DataStateNotice';
 import {
+  adjustPartnerMenuStockAtomic,
   archiveAndResetMorningStock,
-  updatePartnerMenuItem,
 } from '../../services/dashboardService';
 import { enqueueOfflineAction } from '../../services/offlineSync';
 
@@ -88,21 +88,30 @@ export default function PartnerInventoryPage() {
       menuItems: prev.menuItems.map((m) => (m.id === item.id ? { ...m, daily_stock: nextStock } : m)),
     }));
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      const q = enqueueOfflineAction({ type: 'STOCK_UPDATE', itemId: item.id, nextStock });
+      const q = enqueueOfflineAction({ type: 'STOCK_UPDATE', itemId: item.id, delta });
       setOfflineQueueCount?.(q.length);
       setBusyId(null);
       return;
     }
     try {
-      const updated = await updatePartnerMenuItem(item.id, { daily_stock: nextStock });
-      setBundle((prev) => ({
-        ...prev,
-        menuItems: prev.menuItems.map((m) => (m.id === item.id ? { ...m, ...updated } : m)),
-      }));
+      const res = await adjustPartnerMenuStockAtomic(item.id, delta);
+      if (typeof res?.daily_stock === 'number') {
+        setBundle((prev) => ({
+          ...prev,
+          menuItems: prev.menuItems.map((m) =>
+            m.id === item.id ? { ...m, daily_stock: res.daily_stock } : m
+          ),
+        }));
+      }
     } catch (err) {
-      const q = enqueueOfflineAction({ type: 'STOCK_UPDATE', itemId: item.id, nextStock });
+      if (err?.code === 'MIGRATION_REQUIRED') {
+        setErrorMsg(err.message);
+        setBusyId(null);
+        return;
+      }
+      const q = enqueueOfflineAction({ type: 'STOCK_UPDATE', itemId: item.id, delta });
       setOfflineQueueCount?.(q.length);
-      setErrorMsg(`${err.message || 'Weak signal'} — queued locally for auto-sync.`);
+      setErrorMsg(`${err.message || 'Weak signal'} — queued locally for conflict-free delta sync.`);
     } finally {
       setBusyId(null);
     }

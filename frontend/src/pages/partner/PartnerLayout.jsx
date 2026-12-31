@@ -24,6 +24,7 @@ import {
 } from '../../components/dashboard/DataStateNotice';
 import { signOutAccount } from '../../services/authService';
 import {
+  adjustPartnerMenuStockAtomic,
   fetchPartnerDashboardBundle,
   fetchPartnerStallForUser,
   updatePartnerMenuItem,
@@ -123,9 +124,21 @@ export default function PartnerLayout({
     try {
       const { synced, remaining } = await flushOfflineQueue(async (action) => {
         if (action.type === 'STOCK_UPDATE') {
-          await updatePartnerMenuItem(action.itemId, { daily_stock: Math.max(0, action.nextStock) });
+          if (typeof action.delta === 'number') {
+            await adjustPartnerMenuStockAtomic(action.itemId, action.delta);
+          } else {
+            await updatePartnerMenuItem(action.itemId, { daily_stock: Math.max(0, action.nextStock) });
+          }
         } else if (action.type === 'ORDER_PICKED_UP') {
-          await updatePartnerOrderStatus(action.orderId, 'PICKED_UP');
+          try {
+            await updatePartnerOrderStatus(action.orderId, 'PICKED_UP', action.currentStatus || null);
+          } catch (err) {
+            // Order already finalized/cancelled remotely; drop conflicting replay rather than retrying forever
+            if (/INVALID_STATUS_TRANSITION|Cannot change order from/i.test(err?.message || '')) {
+              return;
+            }
+            throw err;
+          }
         }
       });
       setOfflineQueueCount(remaining.length);
@@ -171,6 +184,7 @@ export default function PartnerLayout({
     };
     const unsub = subscribeToProtiDeskRealtime({
       channelName: 'partner-hub-sync',
+      onClearOutChange: reloadIfOwnStall,
       onChangeRequestChange: reloadIfOwnStall,
       onStallChange: reloadIfOwnStall,
       onMenuItemChange: reloadIfOwnStall,

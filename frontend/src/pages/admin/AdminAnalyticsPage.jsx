@@ -18,7 +18,7 @@ const BAR_COLORS = [
 ];
 
 export default function AdminAnalyticsPage() {
-  const { setHeaderActions } = useOutletContext() || {};
+  const { setHeaderActions, realtimeTick = 0 } = useOutletContext() || {};
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
@@ -30,7 +30,7 @@ export default function AdminAnalyticsPage() {
         if (active) setData(res);
       })
       .catch((err) => {
-        if (active) setErrorMsg(err.message || 'Could not load analytics.');
+        if (active && realtimeTick === 0) setErrorMsg(err.message || 'Could not load analytics.');
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -38,7 +38,7 @@ export default function AdminAnalyticsPage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [realtimeTick]);
 
   useEffect(() => {
     if (!data) return;
