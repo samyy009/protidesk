@@ -18,7 +18,7 @@ export default function StitchBrandMark({
           ProtiDesk
         </span>
         {showSubtitle && (
-          <span className="block truncate font-body text-body-sm text-light-on-surface-variant">
+          <span className="hidden truncate font-body text-body-sm text-light-on-surface-variant sm:block">
             {subtitle}
           </span>
         )}

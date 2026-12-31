@@ -47,8 +47,15 @@ export default function StallPage(props) {
           <button
             type="button"
             onClick={() => {
-              if (window.history.length > 1) navigate(-1);
-              else navigate('/marketplace');
+              if (
+                window.history.state &&
+                typeof window.history.state.idx === 'number' &&
+                window.history.state.idx > 0
+              ) {
+                navigate(-1);
+              } else {
+                navigate('/marketplace', { replace: true });
+              }
             }}
             className="inline-flex items-center gap-1.5 font-label text-label-md text-light-primary hover:underline"
           >

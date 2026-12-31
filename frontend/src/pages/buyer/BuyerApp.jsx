@@ -76,6 +76,7 @@ export default function BuyerApp({
   zone,
   officePin,
   gymPin,
+  userLocation = null,
   lang = 'en',
   user,
   userArea = '',
@@ -471,6 +472,12 @@ export default function BuyerApp({
       ? `${((zone?.radiusMeters || 1000) / 1000).toFixed(0)} km`
       : `${zone?.radiusMeters || 500} m`;
 
+  const distanceRefPin =
+    userLocation ||
+    (zone?.centerLat && zone?.centerLng
+      ? { lat: zone.centerLat, lng: zone.centerLng }
+      : officePin);
+
   const focusedStall = focusStallId ? visibleStalls[0] : null;
 
   return (
@@ -535,6 +542,8 @@ export default function BuyerApp({
                   </div>
                   <form onSubmit={handleSaveCustomArea} className="mt-3 flex gap-1.5 border-t border-light-surface-container pt-3">
                     <input
+                      id="custom-area-input"
+                      name="customArea"
                       type="text"
                       value={areaDraft}
                       onChange={(e) => setAreaDraft(e.target.value)}
@@ -571,6 +580,8 @@ export default function BuyerApp({
               <div className="relative">
                 <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-light-outline" />
                 <input
+                  id="marketplace-search"
+                  name="search"
                   type="search"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
@@ -744,10 +755,10 @@ export default function BuyerApp({
                 focusedStall.rainMode === 'PAUSED_RAIN' ||
                 focusedStall.emergencyClosed;
               const cap = focusedStall.slotCapacity || 15;
-              const dist = officePin
+              const dist = distanceRefPin
                 ? distanceMeters(
-                    officePin.lat,
-                    officePin.lng,
+                    distanceRefPin.lat,
+                    distanceRefPin.lng,
                     focusedStall.lat,
                     focusedStall.lng
                   )
@@ -790,9 +801,11 @@ export default function BuyerApp({
                         <h1 className="font-headline text-headline-lg-mobile text-light-on-surface md:text-headline-lg">
                           {focusedStall.name}
                         </h1>
-                        <p className="font-body text-body-md text-light-on-surface-variant">
-                          {focusedStall.signatureDish || focusedStall.landmark}
-                        </p>
+                        {(focusedStall.signatureDish || focusedStall.items?.[0]?.name) && (
+                          <p className="font-body text-body-md text-light-on-surface-variant">
+                            Signature: {focusedStall.signatureDish || focusedStall.items?.[0]?.name}
+                          </p>
+                        )}
                         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-body text-body-sm text-light-on-surface-variant tabular-nums">
                           <span className="inline-flex items-center gap-1">
                             <MapPin className="h-4 w-4 text-light-primary" />
@@ -818,7 +831,7 @@ export default function BuyerApp({
                           {t('directions')}
                         </a>
                         {!isPaused && (
-                          <div className="no-scrollbar flex flex-1 gap-1.5 overflow-x-auto py-0.5">
+                          <div className="flex flex-1 flex-wrap gap-1.5 py-0.5">
                             {PICKUP_SLOTS.map((slot) => {
                               const booked = getSlotBookedCount(focusedStall.id, slot);
                               const full = booked >= cap;
@@ -1129,8 +1142,8 @@ export default function BuyerApp({
                       !stall.isOpen ||
                       stall.rainMode === 'PAUSED_RAIN' ||
                       stall.emergencyClosed;
-                    const dist = officePin
-                      ? distanceMeters(officePin.lat, officePin.lng, stall.lat, stall.lng)
+                    const dist = distanceRefPin
+                      ? distanceMeters(distanceRefPin.lat, distanceRefPin.lng, stall.lat, stall.lng)
                       : null;
                     const startPrice = getStallStartingPrice(stall);
 
@@ -1341,7 +1354,7 @@ export default function BuyerApp({
                   return (
                     <article
                       key={card.key}
-                      className="flex items-center justify-between gap-3 rounded-lg border border-light-outline-variant/50 bg-light-surface-container-lowest p-gutter-md shadow-sm"
+                      className="flex flex-col justify-between gap-3 rounded-lg border border-light-outline-variant/50 bg-light-surface-container-lowest p-gutter-md shadow-sm sm:flex-row sm:items-center"
                     >
                       <div className="flex min-w-0 items-center gap-3">
                         <img
@@ -1359,11 +1372,12 @@ export default function BuyerApp({
                           >
                             {card.timeLabel}
                           </p>
-                          <h3 className="truncate font-headline text-title-lg leading-tight text-light-on-surface">
+                          <h3 className="font-headline text-title-lg leading-tight text-light-on-surface sm:truncate">
                             {card.item.name}
                           </h3>
-                          <p className="truncate font-body text-body-sm text-light-on-surface-variant tabular-nums">
-                            {card.stall.name} · ₹{price}
+                          <p className="flex items-center gap-1 font-body text-body-sm text-light-on-surface-variant tabular-nums">
+                            <span className="truncate">{card.stall.name}</span>
+                            <span className="shrink-0">· ₹{price}</span>
                           </p>
                         </div>
                       </div>
@@ -1372,7 +1386,7 @@ export default function BuyerApp({
                         type="button"
                         disabled={isPaused || card.item.stock <= 0}
                         onClick={() => handleQuickReorder(card)}
-                        className="btn-stitch-primary shrink-0 px-4 py-2 text-label-md"
+                        className="btn-stitch-primary w-full shrink-0 px-4 py-2 text-label-md sm:w-auto"
                       >
                         Reorder
                       </button>
@@ -1723,7 +1737,7 @@ export default function BuyerApp({
       {/* Direct Vendor UPI Pay Modal (Stitch styled) */}
       {upiOrder && (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-light-on-surface/50 p-2 sm:items-center sm:p-4">
-          <div className="w-full max-w-sm rounded-xl border border-light-outline-variant/80 bg-light-surface-container-lowest p-gutter-lg text-center shadow-2xl">
+          <div className="max-h-[92vh] w-full max-w-sm overflow-y-auto rounded-xl border border-light-outline-variant/80 bg-light-surface-container-lowest p-gutter-lg text-center shadow-2xl">
             <div className="flex items-center justify-between">
               <span className="badge-stitch-success">Direct Vendor UPI (₹0 Fee)</span>
               <button

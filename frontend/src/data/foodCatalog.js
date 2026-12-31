@@ -76,6 +76,12 @@ export function getItemImage(item) {
   if (item?.image) return item.image;
   const name = (item?.name || '').toLowerCase();
   if (name.includes('poha')) return '/images/kanda_poha.jpg';
+  if (name.includes('oats') || name.includes('smoothie')) {
+    return '/images/oats_smoothie.jpg';
+  }
+  if (name.includes('toast') || name.includes('peanut')) {
+    return '/images/hero_healthy_bowls.jpg';
+  }
   if (name.includes('wrap') || name.includes('roll') || name.includes('egg')) {
     return '/images/food_egg_wrap.jpg';
   }
@@ -88,9 +94,6 @@ export function getItemImage(item) {
   }
   if (name.includes('fruit') || name.includes('chia') || name.includes('banana')) {
     return '/images/fruit_bowl.jpg';
-  }
-  if (name.includes('oats') || name.includes('smoothie')) {
-    return '/images/oats_smoothie.jpg';
   }
   return '/images/hero_healthy_bowls.jpg';
 }

@@ -7,40 +7,44 @@ import {
   Repeat,
 } from 'lucide-react';
 import StitchBrandMark from '../../components/StitchBrandMark';
-import { HERO_IMAGE } from '../../data/foodCatalog';
+import { getItemImage, HERO_IMAGE } from '../../data/foodCatalog';
 
-const POPULAR_PICKS = [
+const FALLBACK_PICKS = [
   {
+    key: 'fb-1',
     id: 'stall-1',
-    name: 'Masala Moong Chaat',
-    vendor: "Raju's Fresh Sprouts",
-    price: 60,
-    tag: 'High Protein',
+    name: 'Protein Sprout Salad Tray',
+    vendor: 'Raju Protein & Sprout Cart',
+    price: 50,
+    tag: '22g Protein',
     image: '/images/sprouts_chaat.jpg',
   },
   {
+    key: 'fb-2',
     id: 'stall-2',
-    name: 'Grilled Paneer Bowl',
-    vendor: 'GreenBowl Corner',
-    price: 135,
-    tag: '32g Protein',
-    image: '/images/paneer_bowl.jpg',
+    name: 'Overnight Oats & Chia Fruit Bowl',
+    vendor: 'FreshBowl Morning Pop-Up',
+    price: 120,
+    tag: '16g Protein',
+    image: '/images/oats_smoothie.jpg',
   },
   {
-    id: 'stall-3',
-    name: 'Seasonal Chia Fruit',
-    vendor: "Amma's Fruit Cart",
-    price: 75,
+    key: 'fb-3',
+    id: 'stall-1',
+    name: 'Boiled Eggs & Black Chana Box',
+    vendor: 'Raju Protein & Sprout Cart',
+    price: 60,
+    tag: '24g Protein',
+    image: '/images/food_egg_wrap.jpg',
+  },
+  {
+    key: 'fb-4',
+    id: 'stall-2',
+    name: 'Banana & Honey Rice Cakes (2 pcs)',
+    vendor: 'FreshBowl Morning Pop-Up',
+    price: 80,
     tag: 'Fresh Bowl',
     image: '/images/fruit_bowl.jpg',
-  },
-  {
-    id: 'stall-4',
-    name: 'Almond Oats & Smoothie',
-    vendor: 'NutriBlend Bar',
-    price: 95,
-    tag: 'Breakfast',
-    image: '/images/oats_smoothie.jpg',
   },
 ];
 
@@ -68,23 +72,41 @@ const HOW_IT_WORKS = [
   },
 ];
 
-export default function LandingPage() {
+export default function LandingPage({ stalls = [] }) {
+  const livePicks = stalls
+    .filter((s) => s.approvalStatus !== 'SUSPENDED')
+    .flatMap((stall) =>
+      (stall.items || []).map((item) => ({
+        key: `${stall.id}-${item.id}`,
+        id: stall.id,
+        name: item.name,
+        vendor: stall.name,
+        price: stall.clearOutActive ? Math.round(item.price * 0.75) : item.price,
+        tag: item.proteinGrams ? `${item.proteinGrams}g Protein` : item.tag || 'Fresh Pick',
+        image: getItemImage(item),
+      }))
+    );
+
+  const popularPicks =
+    livePicks.length >= 4
+      ? livePicks.slice(0, 4)
+      : [...livePicks, ...FALLBACK_PICKS.slice(livePicks.length, 4)];
   return (
     <div className="flex min-h-screen flex-col bg-light-surface text-light-on-surface">
       {/* Sticky Landing Header */}
       <header className="sticky top-0 z-30 border-b border-light-outline-variant/60 bg-light-surface-container-lowest/95 backdrop-blur">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-page-margin py-gutter-md md:px-gutter-lg">
           <StitchBrandMark to="/" subtitle="Fresh local street food" />
-          <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
             <Link
               to="/login"
-              className="btn-stitch-tertiary whitespace-nowrap px-3.5 py-2 text-label-md sm:px-gutter-md sm:text-label-lg"
+              className="btn-stitch-tertiary whitespace-nowrap px-3 py-1.5 text-label-sm sm:px-gutter-md sm:py-2 sm:text-label-lg"
             >
               Log In
             </Link>
             <Link
               to="/register"
-              className="btn-stitch-primary whitespace-nowrap px-4 py-2 text-label-md sm:px-gutter-lg sm:py-2.5 sm:text-label-lg"
+              className="btn-stitch-primary whitespace-nowrap px-3.5 py-1.5 text-label-sm sm:px-gutter-lg sm:py-2.5 sm:text-label-lg"
             >
               Get Started
             </Link>
@@ -185,9 +207,9 @@ export default function LandingPage() {
           </div>
 
           <div className="grid grid-cols-1 gap-gutter-lg sm:grid-cols-2 lg:grid-cols-4">
-            {POPULAR_PICKS.map((pick) => (
+            {popularPicks.map((pick) => (
               <Link
-                key={pick.name}
+                key={pick.key || pick.name}
                 to={`/stall/${pick.id}`}
                 className="group flex flex-col overflow-hidden rounded-lg border border-light-outline-variant/60 bg-light-surface-container-lowest shadow-sm transition-shadow duration-state-change hover:shadow-md"
               >
