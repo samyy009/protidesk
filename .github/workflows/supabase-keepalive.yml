@@ -35,4 +35,4 @@ jobs:
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
-          REQUIRE_SUPABASE_SECRETS: 'false'
+          REQUIRE_SUPABASE_SECRETS: 'true'

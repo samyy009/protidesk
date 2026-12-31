@@ -54,7 +54,7 @@ ProtiDesk ("Gym Fuel. Desk Ready.") is a ₹0-budget hyperlocal PWA connecting m
 | **BUG-09** | **Medium** | Admin Metrics / Non-Atomic Ops | `frontend/src/services/dashboardService.js` | **Partially fixed** (`totalOrders` now exact count; `reviewPartnerApplication` approval fails loudly without atomic RPC; `updateStallAdminFields` remains 2-step) |
 | **BUG-10** | **Medium** | `dev_demo_rls.sql` Hazard | `backend/supabase/dev_demo_rls.sql:8-13` | **Fixed** (`RAISE EXCEPTION 'SAFETY ABORT: ...'`) |
 | **BUG-11** | **Medium** | Healthcheck & Schema Guard | `scripts/verify-schema.mjs`, `scripts/db-healthcheck.mjs` | **Fixed & live-verified** (`db-healthcheck.mjs` now detects anon `orders`, `v_next_day_prep_forecast`, and `auto_flag_clear_out_candidates` exposure without mutating DB) |
-| **BUG-12** | **Medium** | CI Keep-Alive Secrets | `.github/workflows/supabase-keepalive.yml:38` | **Open** — flip `REQUIRE_SUPABASE_SECRETS: 'true'` after confirming GitHub Actions Secrets |
+| **BUG-12** | **Medium** | CI Keep-Alive Secrets | `.github/workflows/supabase-keepalive.yml:38` | **Fixed** (`REQUIRE_SUPABASE_SECRETS: 'true'` after confirming both repo secrets; `concurrency:` guards added to `ci.yml` & `pr-automation.yml`) |
 | **LOW-01** | **Low** | Dead Code & Local Hygiene | `BottomNav.jsx`, `.credentials.local`, stale merged branches | **Partially fixed** (`BottomNav.jsx` legacy branch removed; `.credentials.local` & stale branches pending manual cleanup) |
 
 ---
