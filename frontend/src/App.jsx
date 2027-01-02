@@ -942,6 +942,8 @@ function AppContent() {
             hasActiveOrder={activeOrdersCount > 0}
             activeOrdersCount={activeOrdersCount}
             onOpenOrders={() => setOrdersDrawerOpen(true)}
+            user={user}
+            onOpenProfile={() => setAuthModalOpen(true)}
           />
 
           <AuthModal

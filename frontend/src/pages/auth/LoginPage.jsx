@@ -249,7 +249,7 @@ export default function LoginPage({ onAuthSuccess, forceRecovery = false }) {
             <Link to="/marketplace" className="hidden rounded-full px-3 py-2 font-label text-label-md text-light-on-surface-variant hover:bg-light-surface-container-low sm:inline-flex">
               Browse Food
             </Link>
-            <Link to="/register" className="btn-stitch-tertiary shrink-0 whitespace-nowrap px-3.5 py-2 text-label-md sm:px-gutter-md sm:text-label-lg">
+            <Link to="/register" className="btn-stitch-tertiary hidden shrink-0 whitespace-nowrap px-gutter-md py-2 text-label-lg sm:inline-flex">
               Create Account
             </Link>
           </div>
@@ -259,8 +259,8 @@ export default function LoginPage({ onAuthSuccess, forceRecovery = false }) {
       {/* Unified Single Card (Image + Form inside one container with tab switch) */}
       <main className="mx-auto flex w-full max-w-5xl flex-1 items-center px-page-margin py-gutter-lg md:px-gutter-lg md:py-gutter-xl">
         <div className="grid w-full grid-cols-1 overflow-hidden rounded-2xl border border-light-outline-variant/70 bg-light-surface-container-lowest shadow-md lg:grid-cols-12">
-          {/* Left Visual Panel (flush inside the single card) */}
-          <section className="relative flex flex-col justify-between bg-fresh-tint/40 lg:col-span-5 lg:border-r lg:border-light-outline-variant/50">
+          {/* Left Visual Panel (flush inside the single card; matches Register mobile layout) */}
+          <section className="relative hidden flex-col justify-between bg-fresh-tint/40 lg:col-span-5 lg:flex lg:border-r lg:border-light-outline-variant/50">
             <div className="h-44 w-full overflow-hidden sm:h-52 lg:h-full lg:min-h-[420px]">
               <img
                 src="/images/hero_healthy_bowls.jpg"

@@ -18,7 +18,7 @@ export default function StallPage(props) {
       <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-light-surface p-gutter-md">
         <Loader2 className="h-7 w-7 animate-spin text-light-primary" />
         <p className="font-body text-body-md text-light-on-surface-variant">
-          Loading stall menu...
+          {t('loadingStallMenu')}
         </p>
       </div>
     );
@@ -29,13 +29,13 @@ export default function StallPage(props) {
       <div className="flex min-h-screen items-center justify-center bg-light-surface p-gutter-md">
         <div className="w-full max-w-sm rounded-xl border border-light-outline-variant/60 bg-light-surface-container-lowest p-gutter-xl text-center shadow-sm">
           <p className="font-headline text-title-lg text-light-on-surface">
-            Stall not found
+            {t('stallNotFound')}
           </p>
           <p className="mt-1 font-body text-body-sm text-light-on-surface-variant">
-            This QR standee may be outdated or removed.
+            {t('stallQrOutdated')}
           </p>
           <Link to="/marketplace" className="btn-stitch-primary mt-4">
-            <ArrowLeft className="h-4 w-4" /> Browse Nearby Stalls
+            <ArrowLeft className="h-4 w-4" /> {t('browseNearbyStalls')}
           </Link>
         </div>
       </div>

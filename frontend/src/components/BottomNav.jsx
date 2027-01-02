@@ -5,9 +5,33 @@ import { Compass, Home, ReceiptText, User } from 'lucide-react';
 export default function BottomNav({
   activeOrdersCount = 0,
   onOpenOrders,
+  user = null,
+  onOpenProfile,
 }) {
   const location = useLocation();
   const navigate = useNavigate();
+  const isSignedIn =
+    user && (user.mode === 'SUPABASE' || user.mode === 'LOCAL_ACCOUNT');
+
+  const handleProfileClick = () => {
+    if (!isSignedIn) {
+      navigate('/login');
+      return;
+    }
+    if (user.role === 'ADMIN') {
+      navigate('/admin');
+      return;
+    }
+    if (user.role === 'VENDOR') {
+      navigate('/partner');
+      return;
+    }
+    if (onOpenProfile) {
+      onOpenProfile();
+    } else {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
 
   const scrollToId = (id) => {
     if (location.pathname !== '/marketplace' && location.pathname !== '/buyer') {
@@ -81,11 +105,11 @@ export default function BottomNav({
 
         <button
           type="button"
-          onClick={() => navigate('/login')}
+          onClick={handleProfileClick}
           className={tabClass(false)}
         >
           <User className="h-5 w-5" />
-          <span>Profile</span>
+          <span>{isSignedIn ? (user.role === 'ADMIN' ? 'Admin' : user.role === 'VENDOR' ? 'Partner' : 'Account') : 'Profile'}</span>
         </button>
       </div>
     </nav>

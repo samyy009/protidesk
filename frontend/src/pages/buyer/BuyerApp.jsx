@@ -290,21 +290,21 @@ export default function BuyerApp({
     const presets = [
       {
         key: 'morning',
-        timeLabel: 'Morning · 8:30 AM',
+        timeLabel: t('morningSlot'),
         timeTone: 'fresh',
         match: (i) => i.name.toLowerCase().includes('moong') || i.name.toLowerCase().includes('sprout'),
         slot: '08:30 AM',
       },
       {
         key: 'lunch',
-        timeLabel: 'Lunch · 1:00 PM',
+        timeLabel: t('lunchSlot'),
         timeTone: 'fresh',
         match: (i) => i.name.toLowerCase().includes('paneer'),
         slot: '09:00 AM',
       },
       {
         key: 'evening',
-        timeLabel: 'Evening · 5:00 PM',
+        timeLabel: t('eveningSlot'),
         timeTone: 'warm',
         match: (i) => i.name.toLowerCase().includes('fruit') || i.name.toLowerCase().includes('chia'),
         slot: '09:30 AM',
@@ -338,7 +338,7 @@ export default function BuyerApp({
           if (!slots.some((s) => s.item.id === item.id)) {
             slots.push({
               key: `fallback-${item.id}`,
-              timeLabel: slots.length === 2 ? 'Evening · 5:00 PM' : 'Morning · 8:30 AM',
+              timeLabel: slots.length === 2 ? t('eveningSlot') : t('morningSlot'),
               timeTone: slots.length === 2 ? 'warm' : 'fresh',
               stall,
               item,
@@ -996,7 +996,7 @@ export default function BuyerApp({
                                 >
                                   {item.stock > 0
                                     ? `${item.stock} ${t('left')}${
-                                        item.stock <= 5 ? ' · Hurry' : ''
+                                        item.stock <= 5 ? ` · ${t('hurryWord')}` : ''
                                       }`
                                     : t('soldOut')}
                                 </p>
@@ -1042,7 +1042,10 @@ export default function BuyerApp({
                 <span className="badge-stitch-success">
                   <BadgeCheck className="h-4 w-4" />
                   <span className="tabular-nums">
-                    {verifiedCount} verified stall{verifiedCount === 1 ? '' : 's'} within{' '}
+                    {verifiedCount}{' '}
+                    {verifiedCount === 1
+                      ? t('verifiedStallSingular')
+                      : t('verifiedStallPlural')}{' '}
                     {radiusLabel}
                   </span>
                 </span>
@@ -1492,7 +1495,7 @@ export default function BuyerApp({
                     <Ticket className="h-5 w-5 text-light-primary" />
                     {t('routinePasses')}
                   </h2>
-                  <span className="badge-stitch-success">+1 Rain Rollover</span>
+                  <span className="badge-stitch-success">{t('rainRolloverBadge')}</span>
                 </div>
 
                 <div className="mt-gutter-md grid grid-cols-1 gap-gutter-md sm:grid-cols-2">
@@ -1577,8 +1580,8 @@ export default function BuyerApp({
                             className="btn-stitch-primary mt-3 w-full py-2 text-label-md disabled:opacity-50"
                           >
                             {linkedStall?.id
-                              ? `${t('activatePass')} (${plan.days} Days)`
-                              : 'No active stall yet'}
+                              ? `${t('activatePass')} (${plan.days} ${t('daysWord')})`
+                              : t('unavailable')}
                           </button>
                         )}
                       </div>
@@ -1596,10 +1599,10 @@ export default function BuyerApp({
                       {t('routineStreak')}
                     </p>
                     <p className="mt-1 font-headline text-title-lg text-light-on-surface tabular-nums">
-                      {streakDays}-Day Streak
+                      {streakDays}{t('dayStreakSuffix')}
                     </p>
                     <p className="font-body text-body-sm text-light-on-surface-variant tabular-nums">
-                      {validOrders.length} pickups · ₹0 delivery fee
+                      {validOrders.length} {t('pickupsZeroFee')}
                     </p>
                   </div>
                   <div className="rounded-lg bg-light-surface-container-lowest px-3 py-2 text-right shadow-sm">
@@ -1607,7 +1610,7 @@ export default function BuyerApp({
                       ₹{estSavingsInr}
                     </p>
                     <p className="font-label text-label-sm text-light-on-surface-variant">
-                      saved
+                      {t('savedWord')}
                     </p>
                   </div>
                 </div>
@@ -1663,17 +1666,17 @@ export default function BuyerApp({
           </p>
           <div className="flex flex-wrap items-center gap-5 font-label text-label-md text-light-on-surface-variant">
             <Link to="/register" className="text-light-primary hover:underline">
-              Register
+              {t('footerRegister')}
             </Link>
             <Link to="/login" className="text-light-primary hover:underline">
-              Login
+              {t('footerLogin')}
             </Link>
             <span className="text-light-outline-variant">|</span>
             <Link to="/terms" className="hover:text-light-on-surface">
-              Terms (Draft)
+              {t('footerTerms')}
             </Link>
             <Link to="/privacy" className="hover:text-light-on-surface">
-              Privacy (Draft)
+              {t('footerPrivacy')}
             </Link>
             <SupportContact compact subject="ProtiDesk Buyer Support" />
             <span className="text-light-outline-variant">|</span>
