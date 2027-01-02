@@ -32,23 +32,42 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_account_deletion_pending_user
   ON public.account_deletion_requests (user_id)
   WHERE status = 'PENDING';
 
--- Server-side integrity guard: non-admins cannot forge owner, role, or review fields
+-- Server-side integrity guard: non-admins cannot forge owner, email, role, or review fields
 CREATE OR REPLACE FUNCTION public.guard_account_deletion_request_write()
 RETURNS TRIGGER
 LANGUAGE plpgsql
 SET search_path = ''
 AS $$
+DECLARE
+  v_user_id UUID;
+  v_role TEXT;
+  v_email TEXT;
 BEGIN
-  IF current_user IN ('anon', 'authenticated') AND NOT (SELECT public.is_admin()) THEN
+  IF current_user IN ('anon', 'authenticated') THEN
     IF TG_OP = 'INSERT' THEN
-      NEW.user_id := (SELECT public.current_app_user_id());
+      SELECT u.id, UPPER(u.role), u.email
+        INTO v_user_id, v_role, v_email
+      FROM public.users u
+      WHERE u.auth_uid = (SELECT auth.uid())
+      LIMIT 1;
+
+      IF v_user_id IS NULL THEN
+        RAISE EXCEPTION 'UNAUTHENTICATED_PROFILE: Signed-in user profile not found.'
+          USING ERRCODE = '42501';
+      END IF;
+
+      -- Always derive identity & role from public.users, ignoring client-supplied values
+      NEW.user_id := v_user_id;
+      NEW.role_snapshot := v_role;
+      NEW.user_email := v_email;
       NEW.status := 'PENDING';
       NEW.admin_notes := NULL;
       NEW.reviewed_by := NULL;
       NEW.reviewed_at := NULL;
-    ELSE
+    ELSIF NOT (SELECT public.is_admin()) THEN
       IF NEW.user_id IS DISTINCT FROM OLD.user_id
          OR NEW.role_snapshot IS DISTINCT FROM OLD.role_snapshot
+         OR NEW.user_email IS DISTINCT FROM OLD.user_email
          OR NEW.admin_notes IS DISTINCT FROM OLD.admin_notes
          OR NEW.reviewed_by IS DISTINCT FROM OLD.reviewed_by
          OR NEW.reviewed_at IS DISTINCT FROM OLD.reviewed_at
