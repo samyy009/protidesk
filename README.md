@@ -28,12 +28,18 @@ A **₹0-budget, pure-connector Progressive Web App (PWA)** connecting busy **5-
 ---
 
 ## Routes & Core Roles
-| Route | Role | Local Demo PIN | Highlights |
+| Route | Role / Access | Auth | Highlights |
 | --- | --- | --- | --- |
-| `/` | **Buyer App** | Open | Routine Modes, 5-Day/6-Day Passes with +1 Rain Rollover, Smart Swap, 1-Tap Bowl Customizer, My Usual reorder, Direct UPI Pay sheet (`upi://pay`), Slot Capacity Caps, OSM Map |
-| `/stall/:id` | **Direct Stall QR Page** | Open | Dedicated page opened when commuters scan a stall's countertop QR standee |
-| `/partner` | **ProtiDesk Partner** | `1234` | Large one-hand buttons, Batch-Prep Summary, 2-Min Menu Templates, Stock Counter + Walk-In Buffer, Offline Sync Queue, Live GPS Pin, Rain Mode, 25% Clear-Out, Emergency Close, Seasonal Analytics, Printable QR Standee |
-| `/admin` | **Admin Panel** | `9999` | Stall Approval & Verified Clean Hygiene Checklist, 500m Geofence Map Manager, Waste Reduction Metrics, Dead-Man's Switch (>30m missed check-in monitor), QR Standee generator |
+| `/` | **Landing Page** | Public | Hero overview, live popular picks (no mock fallback in production), how it works, draft legal links |
+| `/marketplace` (`/buyer` redirects here) | **Buyer Marketplace** | Browse public; Supabase Auth to order/activate passes | Search, categories, `EN`/`हिं`/`ಕನ್ನಡ`, OSM map, Routine Passes (+1 Rain Rollover), My Usual reorder, Direct UPI Pay (`upi://pay`), Account Deletion Request |
+| `/stall/:id` | **Direct Stall QR Page** | Browse public; Supabase Auth to order | Dedicated page for stall countertop QR standees with live dish search & 15-min pickup slot caps |
+| `/login` & `/register` | **Unified Auth Card** | Public | Single-card Sign In / Create Account switch; strong password rules (12+ chars for Partners & Admins); Partner applications start as `PENDING` |
+| `/reset-password` | **Password Recovery** | Email reset link | Handles Supabase `PASSWORD_RECOVERY` tokens to set a new password (older `/login` reset links also handled) |
+| `/terms` & `/privacy` | **Draft Legal Pages** | Public | Draft Terms of Service (including Refund & Cancellation Rules) & Draft Privacy Policy — review before public launch |
+| `/partner` (+ sub-pages) | **Food Partner Hub** | Supabase Auth (`VENDOR`, `APPROVED`) | Orders queue, Menu, Inventory/Stock (offline queue), Earnings, Location, Safe Clear-Out (15–30% instant; larger via approval), Change Requests, Analytics, Settings (QR Standee, Rain Protocol, Account Deletion Request) |
+| `/admin` (+ sub-pages) | **Admin Panel** | Supabase Auth (`ADMIN`) | Overview, Partner Applications, Change Requests approval queue, Partners & Stalls, Orders, Hygiene, Waste, Zones, Analytics, Settings (Security status & Account Deletion Requests queue) |
+
+> Demo PINs (`1234` / `9999`) have been completely removed. Both `/partner` and `/admin` verify trusted roles and approval status against `public.users` in Supabase PostgreSQL via Row Level Security (RLS).
 
 ---
 
@@ -69,31 +75,42 @@ node ../scripts/test-backend.mjs
    - [`backend/supabase/migrations/004_promote_starter_admin_and_partner.sql`](backend/supabase/migrations/004_promote_starter_admin_and_partner.sql)
    - [`backend/supabase/migrations/005_security_guards_and_rls_hardening.sql`](backend/supabase/migrations/005_security_guards_and_rls_hardening.sql) (order transition/column guards, `clear_out_active` lock, RPC bounds validation, cached InitPlan RLS, email-confirmed partner signup trigger)
    - [`backend/supabase/migrations/006_instant_safe_ops_rpc.sql`](backend/supabase/migrations/006_instant_safe_ops_rpc.sql) (instant safe daily ops for approved partners: Clear-Out deals 15%–30% off & morning GPS check-ins ≤150m; larger moves/discounts stay Admin-approved)
+   - [`backend/supabase/migrations/007_production_lockdown.sql`](backend/supabase/migrations/007_production_lockdown.sql) (strict `anon` blocks, RPC hardening, routine pass integrity trigger, `verify_order_upi_payment` & `adjust_menu_stock` guards)
+   - [`backend/supabase/migrations/008_safe_auth_signup_trigger.sql`](backend/supabase/migrations/008_safe_auth_signup_trigger.sql) (safe auth signup trigger avoiding duplicate `users_email_key` errors for orphaned buyer records without hijacking privileged accounts)
+   - *(Optional — review before applying)* [`backend/supabase/migrations/009_account_deletion_requests.sql`](backend/supabase/migrations/009_account_deletion_requests.sql) (enables the in-app Account Deletion Requests queue under strict RLS)
    - [`backend/supabase/migrations/automations.sql`](backend/supabase/migrations/automations.sql) (for `v_next_day_prep_forecast` and Dead-Man's Switch SQL helpers)
-4. *(Optional)* Run [`backend/supabase/seed.sql`](backend/supabase/seed.sql) to preload 3 sample stalls and 1 zone into PostgreSQL for multi-phone testing.
-5. *(Only for open multi-phone pilot testing without Auth login)* Run [`backend/supabase/dev_demo_rls.sql`](backend/supabase/dev_demo_rls.sql), and re-run `schema.sql` before public production launch.
-6. Copy `frontend/.env.example` to `frontend/.env` and fill in your Supabase keys:
+4. *(Optional sample data — remove before real-user launch)* [`backend/supabase/seed.sql`](backend/supabase/seed.sql) inserts **sample** stalls, menu items, and a test zone. Real users should not see sample data — review [`backend/supabase/scripts/cleanup_seed_data.sql`](backend/supabase/scripts/cleanup_seed_data.sql) to inspect and optionally remove those deterministic sample rows before opening the pilot.
+5. **Never use `backend/supabase/dev_demo_rls.sql` in production.** It contains an explicit abort guard to prevent accidentally weakening RLS on a live database.
+6. Copy `frontend/.env.example` to `frontend/.env` and fill in your Supabase keys (plus optional public support contact variables):
    ```env
    VITE_SUPABASE_URL=https://your-project-id.supabase.co
    VITE_SUPABASE_ANON_KEY=your-public-anon-key
-   ```
-7. Restart `npm run dev`. The top badge switches from `LOCAL` to `LIVE` automatically when connected.
 
-*(If `.env` is left empty, the entire app stays 100% functional using `localStorage` fallback!)*
+   # Optional public contact shown in Footer, Terms, Privacy & Support strips
+   VITE_SUPPORT_EMAIL=
+   VITE_SUPPORT_PHONE=
+   VITE_SUPPORT_WHATSAPP=
+   VITE_SUPPORT_HOURS=Mon-Sat, 8:00 AM - 6:00 PM IST
+   VITE_LEGAL_ENTITY=ProtiDesk Pilot Team
+   ```
+7. Restart `npm run dev`.
+
+*(Local `vite dev` keeps an offline `localStorage` demo fallback when `.env` is empty so contributors and offline unit tests can run without keys. **Production builds (`npm run build` / Vercel) require `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`** — if missing, the app shows a Service Configuration Error screen and disables all local demo accounts and mock data.)*
 
 ### Automated Keep-Alive & GitHub Actions (₹0)
-- **Supabase Keep-Alive (`supabase-keepalive.yml`):** Add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in GitHub → **Settings → Secrets and variables → Actions** to ping your DB every 3 days (prevents 7-day free-tier auto-pause) + daily morning check. *(Note: `REQUIRE_SUPABASE_SECRETS` defaults to `'false'` until you add those secrets; flip it to `'true'` once configured so missing secrets fail loudly instead of passing silently.)* Run locally anytime via `npm run db:health`.
+- **Supabase Keep-Alive (`supabase-keepalive.yml`):** Add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in GitHub → **Settings → Secrets and variables → Actions** to ping your DB every 3 days (prevents 7-day free-tier auto-pause) + daily morning check. `REQUIRE_SUPABASE_SECRETS` is set to `'true'` so missing secrets fail loudly. Run locally anytime via `npm --prefix frontend run db:health`.
 - **Automated PR Rules (`pr-automation.yml`):** Validates `### Changes Made` & `### Testing`, auto-assigns reviewer (`@samyy009` ↔ `@NandeeshMN`), and auto-labels PRs (`frontend` / `backend` / `automation`).
 - **1-Command Ship (`npm run ship`):** Runs `git status` → stash/pull `main` → `feature/<task>` → `verify-schema.mjs` + `test-backend.mjs` + `npm run build` → commit → push → opens pre-filled PR.
 
 ---
 
 ## Free Production Deployment (Vercel / Netlify)
-### Option A: Vercel (Free Tier)
+### Option A: Vercel (Free Tier — Recommended for Private Test)
 1. Push this repo to `https://github.com/samyy009/protidesk`.
 2. Import the repo at [vercel.com/new](https://vercel.com/new) and set **Root Directory** to `frontend`.
-3. Add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in Environment Variables (optional for demo mode).
-4. Click **Deploy**. `frontend/vercel.json` handles SPA routing so `/partner`, `/admin`, and `/stall/:id` never 404 on refresh.
+3. Add **required** Environment Variables: `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (production builds intentionally show a configuration error if either is missing). Optionally add `VITE_SUPPORT_EMAIL`, `VITE_SUPPORT_PHONE`, `VITE_SUPPORT_WHATSAPP`, and `VITE_LEGAL_ENTITY`.
+4. In Supabase Dashboard → **Authentication → URL Configuration**, set your Site URL to your Vercel deployment URL and add both `https://<your-vercel-domain>/reset-password` and `https://<your-vercel-domain>/login` under **Redirect URLs** so password resets work.
+5. Click **Deploy**. `frontend/vercel.json` handles SPA routing so `/marketplace`, `/partner`, `/admin`, `/reset-password`, `/terms`, `/privacy`, and `/stall/:id` never 404 on refresh.
 
 ### Option B: Netlify (Free Tier)
 1. Import `samyy009/protidesk` at [app.netlify.com](https://app.netlify.com).
