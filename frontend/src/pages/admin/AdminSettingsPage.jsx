@@ -144,27 +144,27 @@ export default function AdminSettingsPage() {
         </div>
 
         <ul className="space-y-2.5">
-          <li className="flex items-center justify-between gap-2 rounded-md bg-light-surface-container-low p-3">
+          <li className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-light-surface-container-low p-3">
             <span className="flex items-center gap-2 font-body text-body-md text-light-on-surface">
-              <Database className="h-4 w-4 text-light-primary" /> Supabase Connection
+              <Database className="h-4 w-4 shrink-0 text-light-primary" /> Supabase Connection
             </span>
             <span className={isSupabaseConfigured ? 'badge-stitch-success' : 'badge-stitch-warning'}>
               {isSupabaseConfigured ? 'Connected' : 'Not Configured'}
             </span>
           </li>
-          <li className="flex items-center justify-between gap-2 rounded-md bg-light-surface-container-low p-3">
+          <li className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-light-surface-container-low p-3">
             <span className="font-body text-body-md text-light-on-surface">
               Public Admin Registration
             </span>
             <span className="badge-stitch-success">Disabled</span>
           </li>
-          <li className="flex items-center justify-between gap-2 rounded-md bg-light-surface-container-low p-3">
+          <li className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-light-surface-container-low p-3">
             <span className="font-body text-body-md text-light-on-surface">
               Service Role Key in Frontend
             </span>
             <span className="badge-stitch-success">Never Exposed</span>
           </li>
-          <li className="flex items-center justify-between gap-2 rounded-md bg-light-surface-container-low p-3">
+          <li className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-light-surface-container-low p-3">
             <span className="font-body text-body-md text-light-on-surface">
               Partner Change Approval Lock
             </span>
@@ -226,7 +226,7 @@ export default function AdminSettingsPage() {
                 className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-light-outline-variant/60 bg-light-surface-container-low p-3"
               >
                 <div className="min-w-0">
-                  <p className="font-label text-label-md text-light-on-surface">
+                  <p className="break-all font-label text-label-md text-light-on-surface">
                     {req.user_email || req.user_id}{' '}
                     <span className="ml-1 rounded-full bg-fresh-tint px-2 py-0.5 text-[11px] text-light-primary">
                       {req.role_snapshot}

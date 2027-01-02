@@ -121,7 +121,7 @@ export default function AdminOverviewPage() {
       )}
 
       {/* 6 Summary KPI Cards */}
-      <section aria-label="Key metrics" className="grid grid-cols-1 gap-gutter-md sm:grid-cols-2 lg:grid-cols-3">
+      <section aria-label="Key metrics" className="grid grid-cols-1 gap-gutter-md sm:grid-cols-2 xl:grid-cols-3">
         {kpis.map((card) => {
           const Icon = card.icon;
           return (
@@ -182,31 +182,33 @@ export default function AdminOverviewPage() {
             </span>
           </div>
 
-          <div className="grid h-48 grid-cols-7 items-end gap-2 pt-gutter-md sm:gap-4">
-            {data.trend.map((day, idx) => {
-              const pct = day.count > 0 ? Math.max(12, Math.round((day.count / maxCount) * 100)) : 4;
-              const isToday = idx === data.trend.length - 1;
-              return (
-                <div key={day.key} className="flex h-full flex-col items-center justify-end gap-1.5">
-                  <span className="font-label text-label-sm text-light-on-surface-variant tabular-nums">
-                    {day.count}
-                  </span>
-                  <div
-                    className={`w-full max-w-[40px] rounded-t-md transition-all ${
-                      isToday
-                        ? 'bg-light-primary'
-                        : day.count > 0
-                        ? 'border border-light-primary/30 bg-fresh-tint'
-                        : 'bg-light-surface-container'
-                    }`}
-                    style={{ height: `${pct}%` }}
-                  />
-                  <span className="font-label text-label-sm text-light-on-surface-variant">
-                    {day.label}
-                  </span>
-                </div>
-              );
-            })}
+          <div className="no-scrollbar overflow-x-auto">
+            <div className="grid h-48 min-w-[360px] grid-cols-7 items-end gap-2 pt-gutter-md sm:gap-4">
+              {data.trend.map((day, idx) => {
+                const pct = day.count > 0 ? Math.max(12, Math.round((day.count / maxCount) * 100)) : 4;
+                const isToday = idx === data.trend.length - 1;
+                return (
+                  <div key={day.key} className="flex h-full flex-col items-center justify-end gap-1.5">
+                    <span className="font-label text-[11px] text-light-on-surface-variant tabular-nums sm:text-label-sm">
+                      {day.count}
+                    </span>
+                    <div
+                      className={`w-full max-w-[40px] rounded-t-md transition-all ${
+                        isToday
+                          ? 'bg-light-primary'
+                          : day.count > 0
+                          ? 'border border-light-primary/30 bg-fresh-tint'
+                          : 'bg-light-surface-container'
+                      }`}
+                      style={{ height: `${pct}%` }}
+                    />
+                    <span className="font-label text-[11px] text-light-on-surface-variant sm:text-label-sm">
+                      {day.label}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         </section>
 

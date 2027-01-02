@@ -497,19 +497,20 @@ export default function BuyerApp({
     <div className="flex min-h-screen flex-col bg-light-surface pb-20 text-light-on-surface md:pb-0">
       {/* Sticky Top Header (Stitch Buyer Marketplace) */}
       <header className="no-print sticky top-0 z-30 border-b border-light-outline-variant/60 bg-light-surface-container-lowest">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2.5 px-page-margin py-3 md:flex-nowrap md:gap-gutter-md md:px-gutter-lg">
-          {/* Left: Brand + Location Pill */}
-          <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3 md:flex-none">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-3 py-2.5 sm:px-page-margin sm:py-3 lg:flex-nowrap lg:gap-gutter-md lg:px-gutter-lg">
+          {/* Brand (always Row 1 left) */}
+          <div className="order-1 flex min-w-0 items-center gap-2 sm:gap-3">
             <StitchBrandMark to="/marketplace" showSubtitle={false} />
 
-            <div className="relative min-w-0 flex-1 sm:flex-none">
+            {/* Desktop/Tablet inline Location Pill (moves to full-width Row 2 on <sm so Kannada/long names never crush to "T...") */}
+            <div className="relative hidden sm:block">
               <button
                 type="button"
                 onClick={() => {
                   setLocationMenuOpen((prev) => !prev);
                   setProfileMenuOpen(false);
                 }}
-                className="inline-flex w-full max-w-[165px] items-center gap-1 rounded-full bg-light-surface-container-low px-2.5 py-1.5 font-label text-label-sm text-light-on-surface transition-colors duration-state-change hover:bg-light-surface-container sm:w-auto sm:max-w-[230px] sm:gap-1.5 sm:px-3 sm:text-label-md"
+                className="inline-flex max-w-[200px] items-center gap-1.5 rounded-full bg-light-surface-container-low px-3 py-1.5 font-label text-label-md text-light-on-surface transition-colors duration-state-change hover:bg-light-surface-container lg:max-w-[180px] xl:max-w-[230px]"
                 aria-expanded={locationMenuOpen}
                 aria-label="Change neighbourhood location"
               >
@@ -519,7 +520,7 @@ export default function BuyerApp({
               </button>
 
               {locationMenuOpen && (
-                <div className="fixed left-4 right-4 top-16 z-40 rounded-xl border border-light-outline-variant/80 bg-light-surface-container-lowest p-gutter-md shadow-lg sm:absolute sm:left-0 sm:right-auto sm:top-full sm:mt-2 sm:w-72">
+                <div className="absolute left-0 top-full z-40 mt-2 w-72 max-w-[calc(100vw-2rem)] rounded-xl border border-light-outline-variant/80 bg-light-surface-container-lowest p-gutter-md shadow-lg">
                   <div className="flex items-center justify-between">
                     <p className="font-label text-label-md text-light-on-surface">
                       Your Neighbourhood
@@ -593,8 +594,101 @@ export default function BuyerApp({
             </div>
           </div>
 
-          {/* Center: Search Bar (always visible on Marketplace AND Stall Menu) */}
-          <div className="order-3 w-full md:order-2 md:max-w-md lg:max-w-lg">
+          {/* Mobile-only full-width Location Pill (prevents "T..." truncation on 360px) */}
+          <div className="relative order-3 w-full sm:hidden">
+            <button
+              type="button"
+              onClick={() => {
+                setLocationMenuOpen((prev) => !prev);
+                setProfileMenuOpen(false);
+              }}
+              className="inline-flex w-full items-center justify-between gap-1.5 rounded-full bg-light-surface-container-low px-3 py-1.5 font-label text-label-sm text-light-on-surface"
+              aria-expanded={locationMenuOpen}
+              aria-label="Change neighbourhood location"
+            >
+              <span className="flex min-w-0 items-center gap-1.5">
+                <MapPin className="h-4 w-4 shrink-0 text-light-primary" />
+                <span className="truncate">{activeAreaLabel}</span>
+              </span>
+              <ChevronDown className="h-3.5 w-3.5 shrink-0 text-light-on-surface-variant" />
+            </button>
+
+            {locationMenuOpen && (
+              <div className="absolute left-0 right-0 top-full z-40 mt-2 rounded-xl border border-light-outline-variant/80 bg-light-surface-container-lowest p-gutter-md shadow-lg">
+                <div className="flex items-center justify-between">
+                  <p className="font-label text-label-md text-light-on-surface">
+                    Your Neighbourhood
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setLocationMenuOpen(false)}
+                    className="rounded-full p-1 text-light-outline hover:bg-light-surface-container-low"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+                <div className="mt-2 space-y-1.5">
+                  {availableZones.length === 0 ? (
+                    <p className="px-3 py-2 font-body text-body-sm text-light-on-surface-variant">
+                      No active zones published yet.
+                    </p>
+                  ) : (
+                    availableZones.map((z) => (
+                      <button
+                        key={z.id}
+                        type="button"
+                        onClick={() => {
+                          onUpdateZone?.(z);
+                          onSaveArea?.(z.name);
+                          setLocationMenuOpen(false);
+                        }}
+                        className={`flex w-full items-center justify-between rounded-md px-3 py-2 text-left font-body text-body-sm transition-colors ${
+                          zone?.id === z.id
+                            ? 'bg-fresh-tint font-medium text-light-primary'
+                            : 'hover:bg-light-surface-container-low text-light-on-surface'
+                        }`}
+                      >
+                        <span className="truncate">{z.name}</span>
+                        {zone?.id === z.id && <Check className="h-4 w-4 shrink-0" />}
+                      </button>
+                    ))
+                  )}
+                </div>
+                <form onSubmit={handleSaveCustomArea} className="mt-3 flex gap-1.5 border-t border-light-surface-container pt-3">
+                  <input
+                    id="custom-area-input-mobile"
+                    name="customArea"
+                    type="text"
+                    value={areaDraft}
+                    onChange={(e) => setAreaDraft(e.target.value)}
+                    placeholder="Set custom area..."
+                    className="input-stitch py-1.5 text-body-sm"
+                  />
+                  <button
+                    type="submit"
+                    className="btn-stitch-primary shrink-0 px-3 py-1.5 text-label-sm"
+                  >
+                    Save
+                  </button>
+                </form>
+                {onOpenAuthModal && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLocationMenuOpen(false);
+                      onOpenAuthModal();
+                    }}
+                    className="mt-2 w-full rounded-full border border-light-outline-variant px-3 py-1.5 font-label text-label-sm text-light-primary hover:bg-fresh-tint"
+                  >
+                    Pin Office Gate &amp; Gym on Map
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Center: Search Bar (full-width Row 2 on mobile & tablet; inline on lg+ so never squeezed) */}
+          <div className="order-4 w-full lg:order-2 lg:max-w-sm lg:flex-1 xl:max-w-lg">
             <div className="relative">
               <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-light-outline" />
               <input
@@ -609,7 +703,7 @@ export default function BuyerApp({
                 aria-label={
                   focusStallId ? t('searchDishPlaceholder') : t('searchPlaceholder')
                 }
-                className="w-full rounded-full border border-light-outline-variant/60 bg-light-surface-container-low py-2.5 pl-11 pr-9 font-body text-body-md text-light-on-surface placeholder:text-light-outline transition-colors duration-state-change focus:border-light-primary focus:bg-light-surface-container-lowest focus:outline-none focus:ring-2 focus:ring-light-primary/20"
+                className="w-full rounded-full border border-light-outline-variant/60 bg-light-surface-container-low py-2 pl-10 pr-9 font-body text-body-sm text-light-on-surface placeholder:text-light-outline transition-colors duration-state-change focus:border-light-primary focus:bg-light-surface-container-lowest focus:outline-none focus:ring-2 focus:ring-light-primary/20 sm:py-2.5 sm:pl-11 sm:text-body-md"
               />
               {searchQuery && (
                 <button
@@ -625,14 +719,14 @@ export default function BuyerApp({
           </div>
 
           {/* Right: Language Toggle + My Orders Pill + Profile Icon */}
-          <div className="order-2 flex items-center gap-2 md:order-3">
+          <div className="order-2 flex shrink-0 items-center gap-2 lg:order-3">
             {onCycleLang && (
               <button
                 type="button"
                 onClick={onCycleLang}
                 title="Switch language (English / Hindi / Kannada)"
                 aria-label="Switch language"
-                className="inline-flex h-9 shrink-0 items-center gap-1 rounded-full border border-light-outline-variant bg-light-surface-container-low px-2.5 font-label text-label-sm text-light-on-surface transition-colors hover:bg-fresh-tint sm:px-3"
+                className="inline-flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-light-outline-variant bg-light-surface-container-low px-2.5 font-label text-label-sm text-light-on-surface transition-colors hover:bg-fresh-tint sm:px-3"
               >
                 <Globe className="h-3.5 w-3.5 text-light-primary" />
                 <span>{LANGUAGES.find((l) => l.id === lang)?.label || 'EN'}</span>
@@ -642,9 +736,9 @@ export default function BuyerApp({
             <button
               type="button"
               onClick={() => setDrawerOpen(true)}
-              className="hidden items-center gap-2 rounded-full border border-light-outline-variant bg-light-surface-container-lowest px-4 py-2 font-label text-label-lg text-light-on-surface transition-colors duration-state-change hover:bg-light-surface-container-low md:inline-flex"
+              className="hidden shrink-0 items-center gap-2 whitespace-nowrap rounded-full border border-light-outline-variant bg-light-surface-container-lowest px-4 py-2 font-label text-label-lg text-light-on-surface transition-colors duration-state-change hover:bg-light-surface-container-low md:inline-flex"
             >
-              <ReceiptText className="h-4 w-4 text-light-primary" />
+              <ReceiptText className="h-4 w-4 shrink-0 text-light-primary" />
               <span>{t('myOrders')}</span>
               {activeOrders.length > 0 && (
                 <span className="badge-stitch-numeric">{activeOrders.length}</span>
@@ -1039,8 +1133,8 @@ export default function BuyerApp({
             {/* Section 1: Hero Banner */}
             <section className="grid grid-cols-1 items-center overflow-hidden rounded-xl border border-light-outline-variant/60 bg-light-surface-container-lowest shadow-sm lg:grid-cols-12">
               <div className="space-y-4 p-gutter-lg md:p-gutter-xl lg:col-span-6">
-                <span className="badge-stitch-success">
-                  <BadgeCheck className="h-4 w-4" />
+                <span className="badge-stitch-success max-w-full rounded-2xl leading-snug">
+                  <BadgeCheck className="h-4 w-4 shrink-0" />
                   <span className="tabular-nums">
                     {verifiedCount}{' '}
                     {verifiedCount === 1
@@ -1189,7 +1283,7 @@ export default function BuyerApp({
               )}
 
               {stallsLoading && visibleStalls.length === 0 ? (
-                <div className="grid grid-cols-1 gap-gutter-lg sm:grid-cols-2 lg:grid-cols-4">
+                <div className="grid grid-cols-1 gap-gutter-lg sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                   {[0, 1, 2, 3].map((idx) => (
                     <div
                       key={idx}
@@ -1223,7 +1317,7 @@ export default function BuyerApp({
                   )}
                 </div>
               ) : (
-                <div className="grid grid-cols-1 gap-gutter-lg sm:grid-cols-2 lg:grid-cols-4">
+                <div className="grid grid-cols-1 gap-gutter-lg sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                   {visibleStalls.map((stall, idx) => {
                     const isPaused =
                       !stall.isOpen ||
@@ -1335,7 +1429,7 @@ export default function BuyerApp({
                   No featured food items match your search.
                 </div>
               ) : (
-                <div className="grid grid-cols-1 gap-gutter-lg sm:grid-cols-2 lg:grid-cols-4">
+                <div className="grid grid-cols-1 gap-gutter-lg sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                   {featuredItems.map(({ stall, item }) => {
                     const isPaused =
                       !stall.isOpen ||
@@ -1428,7 +1522,7 @@ export default function BuyerApp({
                 </div>
               </div>
 
-              <div className="mt-gutter-md grid grid-cols-1 gap-gutter-md md:grid-cols-3">
+              <div className="mt-gutter-md grid grid-cols-1 gap-gutter-md md:grid-cols-2 xl:grid-cols-3">
                 {routineCards.map((card) => {
                   const isPaused =
                     !card.stall.isOpen ||
@@ -1441,7 +1535,7 @@ export default function BuyerApp({
                   return (
                     <article
                       key={card.key}
-                      className="flex flex-col justify-between gap-3 rounded-lg border border-light-outline-variant/50 bg-light-surface-container-lowest p-gutter-md shadow-sm sm:flex-row sm:items-center"
+                      className="flex flex-col justify-between gap-3 rounded-lg border border-light-outline-variant/50 bg-light-surface-container-lowest p-gutter-md shadow-sm sm:flex-row sm:items-center md:last:col-span-2 xl:last:col-span-1"
                     >
                       <div className="flex min-w-0 items-center gap-3">
                         <img
@@ -1775,7 +1869,7 @@ export default function BuyerApp({
               <p className="font-label text-label-md text-light-on-surface">
                 Choose 15-Min Pickup Slot
               </p>
-              <div className="mt-2 grid grid-cols-3 gap-2">
+              <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
                 {PICKUP_SLOTS.map((slot) => {
                   const booked = getSlotBookedCount(customizing.stall.id, slot);
                   const cap = customizing.stall.slotCapacity || 15;

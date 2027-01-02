@@ -148,9 +148,9 @@ export default function LandingPage({ stalls = [], stallsLoading = false }) {
             </div>
 
             {/* 3-Stat Strip */}
-            <div className="grid grid-cols-3 gap-4 border-t border-light-outline-variant/60 pt-5">
+            <div className="grid grid-cols-3 gap-2 border-t border-light-outline-variant/60 pt-5 sm:gap-4">
               <div>
-                <p className="font-headline text-title-lg text-light-on-surface tabular-nums md:text-headline-md">
+                <p className="font-headline text-title-md text-light-on-surface tabular-nums sm:text-title-lg md:text-headline-md">
                   ₹45–₹140
                 </p>
                 <p className="font-body text-body-sm text-light-on-surface-variant">
@@ -158,7 +158,7 @@ export default function LandingPage({ stalls = [], stallsLoading = false }) {
                 </p>
               </div>
               <div>
-                <p className="font-headline text-title-lg text-light-on-surface tabular-nums md:text-headline-md">
+                <p className="font-headline text-title-md text-light-on-surface tabular-nums sm:text-title-lg md:text-headline-md">
                   8–12 mins
                 </p>
                 <p className="font-body text-body-sm text-light-on-surface-variant">
@@ -166,7 +166,7 @@ export default function LandingPage({ stalls = [], stallsLoading = false }) {
                 </p>
               </div>
               <div>
-                <p className="font-headline text-title-lg text-light-on-surface tabular-nums md:text-headline-md">
+                <p className="font-headline text-title-md text-light-on-surface tabular-nums sm:text-title-lg md:text-headline-md">
                   350 m+
                 </p>
                 <p className="font-body text-body-sm text-light-on-surface-variant">
@@ -246,7 +246,7 @@ export default function LandingPage({ stalls = [], stallsLoading = false }) {
                       className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                     />
                   </div>
-                  <div className="flex flex-1 flex-col gap-1 p-gutter-md">
+                  <div className="flex flex-1 flex-col gap-1 p-4 xl:p-gutter-md">
                     <span className="font-label text-label-sm text-light-primary">
                       {pick.tag}
                     </span>

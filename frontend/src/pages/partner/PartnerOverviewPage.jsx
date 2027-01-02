@@ -110,7 +110,7 @@ export default function PartnerOverviewPage() {
       {errorMsg && <DataStateNotice type="error" title="Error" description={errorMsg} />}
 
       {/* 4 Summary KPI Cards */}
-      <section aria-label="Today's summary" className="grid grid-cols-1 gap-gutter-md sm:grid-cols-2 lg:grid-cols-4">
+      <section aria-label="Today's summary" className="grid grid-cols-1 gap-gutter-md sm:grid-cols-2 xl:grid-cols-4">
         <article className="flex flex-col gap-gutter-sm rounded-lg border border-light-outline-variant/60 bg-light-surface-container-lowest p-gutter-md shadow-sm">
           <div className="flex items-center justify-between gap-gutter-sm">
             <span className="font-label text-label-md text-light-on-surface-variant">{t('todayOrders')}</span>
@@ -197,39 +197,43 @@ export default function PartnerOverviewPage() {
             </span>
           </div>
 
-          <div className="grid h-48 grid-cols-7 items-end gap-2 border-b border-light-outline-variant/40 pb-2 pt-4 sm:gap-gutter-sm">
-            {days.map((d, idx) => {
-              const pct = d.rev > 0 ? Math.max(12, Math.round((d.rev / maxRev) * 100)) : 4;
-              return (
-                <div key={d.key} className="flex h-full flex-col items-center justify-end gap-1.5">
-                  <span className="font-label text-label-sm text-light-on-surface-variant tabular-nums">
-                    {d.rev >= 1000 ? `₹${(d.rev / 1000).toFixed(1)}k` : formatINR(d.rev)}
-                  </span>
-                  <div
-                    className={`w-full max-w-8 rounded-t-md ${
-                      idx === 6
-                        ? 'bg-light-primary'
-                        : d.rev > 0
-                        ? 'bg-light-primary/70'
-                        : 'bg-light-surface-container'
+          <div className="no-scrollbar overflow-x-auto">
+            <div className="min-w-[360px]">
+              <div className="grid h-48 grid-cols-7 items-end gap-2 border-b border-light-outline-variant/40 pb-2 pt-4 sm:gap-gutter-sm">
+                {days.map((d, idx) => {
+                  const pct = d.rev > 0 ? Math.max(12, Math.round((d.rev / maxRev) * 100)) : 4;
+                  return (
+                    <div key={d.key} className="flex h-full flex-col items-center justify-end gap-1.5">
+                      <span className="font-label text-[11px] text-light-on-surface-variant tabular-nums sm:text-label-sm">
+                        {d.rev >= 1000 ? `₹${(d.rev / 1000).toFixed(1)}k` : formatINR(d.rev)}
+                      </span>
+                      <div
+                        className={`w-full max-w-8 rounded-t-md ${
+                          idx === 6
+                            ? 'bg-light-primary'
+                            : d.rev > 0
+                            ? 'bg-light-primary/70'
+                            : 'bg-light-surface-container'
+                        }`}
+                        style={{ height: `${pct}%` }}
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="grid grid-cols-7 gap-2 pt-1 text-center">
+                {days.map((d, idx) => (
+                  <span
+                    key={d.key}
+                    className={`font-label text-[11px] sm:text-label-sm ${
+                      idx === 6 ? 'text-light-primary' : 'text-light-on-surface-variant'
                     }`}
-                    style={{ height: `${pct}%` }}
-                  />
-                </div>
-              );
-            })}
-          </div>
-          <div className="grid grid-cols-7 gap-2 text-center">
-            {days.map((d, idx) => (
-              <span
-                key={d.key}
-                className={`font-label text-label-sm ${
-                  idx === 6 ? 'text-light-primary' : 'text-light-on-surface-variant'
-                }`}
-              >
-                {d.label}
-              </span>
-            ))}
+                  >
+                    {d.label}
+                  </span>
+                ))}
+              </div>
+            </div>
           </div>
         </section>
 

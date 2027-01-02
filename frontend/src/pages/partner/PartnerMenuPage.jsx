@@ -228,7 +228,7 @@ export default function PartnerMenuPage() {
           <p className="mb-gutter-md rounded-md bg-warm-tint px-3 py-2 font-body text-body-sm text-light-secondary">
             Menu additions, prices, and dish edits require ProtiDesk Admin approval before going live to buyers.
           </p>
-          <form onSubmit={handleSubmit} className="grid grid-cols-1 items-end gap-gutter-md sm:grid-cols-2 lg:grid-cols-4">
+          <form onSubmit={handleSubmit} className="grid grid-cols-1 items-end gap-gutter-md sm:grid-cols-2 xl:grid-cols-4">
             <div>
               <label className="mb-1 block font-label text-label-md text-light-on-surface-variant">Dish Name *</label>
               <input

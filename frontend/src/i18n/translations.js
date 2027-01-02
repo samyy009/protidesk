@@ -418,7 +418,7 @@ export const TRANSLATIONS = {
     heroTitle: 'ಆರೋಗ್ಯಕರ ಆಹಾರ, ನಿಮ್ಮ ಪಕ್ಕದಲ್ಲೇ.',
     heroSubtitle: 'ನಂಬಿಕಸ್ತ ಸ್ಥಳೀಯ ವ್ಯಾಪಾರಿಗಳಿಂದ ತಾಜಾ ಮತ್ತು ಕೈಗೆಟುಕುವ ಊಟವನ್ನು ಹುಡುಕಿ.',
     exploreNearby: 'ಹತ್ತಿರದ ಆಹಾರ ನೋಡಿ',
-    searchPlaceholder: 'ಮೊಳಕೆ ಕಾಳು, ಪನೀರ್ ಬೌಲ್, ಸ್ಟಾಲ್ ಹುಡುಕಿ...',
+    searchPlaceholder: 'ಮೊಳಕೆ, ಪನೀರ್, ಸ್ಟಾಲ್ ಹುಡುಕಿ...',
     searchDishPlaceholder: 'ಈ ಸ್ಟಾಲ್‌ನಲ್ಲಿ ತಿನಿಸು ಹುಡುಕಿ...',
     myOrders: 'ನನ್ನ ಆರ್ಡರ್‌ಗಳು',
     browseByCategory: 'ವರ್ಗದ ಪ್ರಕಾರ ಹುಡುಕಿ',

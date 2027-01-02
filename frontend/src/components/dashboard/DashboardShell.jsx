@@ -115,6 +115,55 @@ export default function DashboardShell({
             </button>
           </div>
 
+          {/* Quick Search inside sidebar on mobile/tablet/small-laptop (<xl) */}
+          <div className="relative xl:hidden">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-light-outline" />
+            <input
+              id="dashboard-sidebar-search"
+              name="dashboardSidebarSearch"
+              type="search"
+              value={navSearch}
+              onChange={(e) => setNavSearch(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && searchMatches[0]) {
+                  navigate(searchMatches[0].to);
+                  setNavSearch('');
+                  handleCloseMobile();
+                } else if (e.key === 'Escape') {
+                  setNavSearch('');
+                }
+              }}
+              placeholder="Search pages..."
+              aria-label="Search dashboard pages"
+              className="w-full rounded-full border border-light-outline-variant/70 bg-light-surface-container-low py-1.5 pl-9 pr-3 font-body text-body-sm text-light-on-surface placeholder:text-light-outline focus:border-light-primary focus:bg-light-surface-container-lowest focus:outline-none focus:ring-2 focus:ring-light-primary/20"
+            />
+            {trimmedSearch && (
+              <div className="mt-1.5 space-y-1 rounded-lg border border-light-outline-variant/60 bg-light-surface-container-lowest p-1.5">
+                {searchMatches.length === 0 ? (
+                  <p className="px-2.5 py-1.5 font-body text-body-sm text-light-on-surface-variant">
+                    No matching page
+                  </p>
+                ) : (
+                  searchMatches.map((m) => (
+                    <button
+                      key={m.to}
+                      type="button"
+                      onClick={() => {
+                        navigate(m.to);
+                        setNavSearch('');
+                        handleCloseMobile();
+                      }}
+                      className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left font-label text-label-md text-light-on-surface hover:bg-fresh-tint/60 hover:text-light-primary"
+                    >
+                      {m.icon && <m.icon className="h-4 w-4 shrink-0" />}
+                      <span className="truncate">{m.label}</span>
+                    </button>
+                  ))
+                )}
+              </div>
+            )}
+          </div>
+
           {/* Navigation Links */}
           <nav aria-label={`${portalLabel} navigation`} className="flex flex-col gap-1">
             {navItems.map((item) => {
@@ -207,9 +256,9 @@ export default function DashboardShell({
             </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-gutter-sm">
-            {/* Quick Dashboard Search Bar */}
-            <div className="relative hidden md:block">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-gutter-sm">
+            {/* Quick Dashboard Search Bar (inline on xl+; sidebar handles <xl so tablet titles stay readable) */}
+            <div className="relative hidden xl:block">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-light-outline" />
               <input
                 id="dashboard-quick-search"
@@ -230,7 +279,7 @@ export default function DashboardShell({
                 className="w-44 rounded-full border border-light-outline-variant/70 bg-light-surface-container-low py-1.5 pl-9 pr-3 font-body text-body-sm text-light-on-surface placeholder:text-light-outline focus:w-56 focus:border-light-primary focus:bg-light-surface-container-lowest focus:outline-none focus:ring-2 focus:ring-light-primary/20 transition-all"
               />
               {trimmedSearch && (
-                <div className="absolute right-0 top-full z-40 mt-1.5 w-56 rounded-lg border border-light-outline-variant/80 bg-light-surface-container-lowest p-1.5 shadow-lg">
+                <div className="absolute right-0 top-full z-40 mt-1.5 w-56 max-w-[calc(100vw-2rem)] rounded-lg border border-light-outline-variant/80 bg-light-surface-container-lowest p-1.5 shadow-lg">
                   {searchMatches.length === 0 ? (
                     <p className="px-2.5 py-2 font-body text-body-sm text-light-on-surface-variant">
                       No matching page
@@ -272,7 +321,7 @@ export default function DashboardShell({
               </button>
 
               {notifOpen && (
-                <div className="absolute right-0 top-full z-40 mt-2 w-72 rounded-xl border border-light-outline-variant/80 bg-light-surface-container-lowest p-3 shadow-lg">
+                <div className="absolute right-0 top-full z-40 mt-2 w-72 max-w-[calc(100vw-2rem)] rounded-xl border border-light-outline-variant/80 bg-light-surface-container-lowest p-3 shadow-lg">
                   <div className="flex items-center justify-between border-b border-light-surface-container pb-2">
                     <span className="font-label text-label-md text-light-on-surface">
                       Notifications
@@ -320,8 +369,8 @@ export default function DashboardShell({
               <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-light-primary font-label text-label-md text-light-on-primary">
                 {initials}
               </div>
-              <div className="hidden flex-col sm:flex">
-                <span className="font-label text-label-md leading-tight text-light-on-surface">
+              <div className="hidden flex-col xl:flex">
+                <span className="max-w-[140px] truncate font-label text-label-md leading-tight text-light-on-surface">
                   {profileName}
                 </span>
                 {profileSubtitle && (

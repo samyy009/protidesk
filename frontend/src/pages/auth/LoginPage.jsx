@@ -249,7 +249,7 @@ export default function LoginPage({ onAuthSuccess, forceRecovery = false }) {
             <Link to="/marketplace" className="hidden rounded-full px-3 py-2 font-label text-label-md text-light-on-surface-variant hover:bg-light-surface-container-low sm:inline-flex">
               Browse Food
             </Link>
-            <Link to="/register" className="btn-stitch-tertiary hidden shrink-0 whitespace-nowrap px-gutter-md py-2 text-label-lg sm:inline-flex">
+            <Link to="/register" className="btn-stitch-tertiary hidden shrink-0 whitespace-nowrap px-gutter-md py-2 text-label-lg lg:inline-flex">
               Create Account
             </Link>
           </div>
@@ -257,7 +257,7 @@ export default function LoginPage({ onAuthSuccess, forceRecovery = false }) {
       </header>
 
       {/* Unified Single Card (Image + Form inside one container with tab switch) */}
-      <main className="mx-auto flex w-full max-w-5xl flex-1 items-center px-page-margin py-gutter-lg md:px-gutter-lg md:py-gutter-xl">
+      <main className="mx-auto flex w-full max-w-5xl flex-1 items-center px-3 py-4 sm:px-page-margin sm:py-gutter-lg md:px-gutter-lg md:py-gutter-xl">
         <div className="grid w-full grid-cols-1 overflow-hidden rounded-2xl border border-light-outline-variant/70 bg-light-surface-container-lowest shadow-md lg:grid-cols-12">
           {/* Left Visual Panel (flush inside the single card; matches Register mobile layout) */}
           <section className="relative hidden flex-col justify-between bg-fresh-tint/40 lg:col-span-5 lg:flex lg:border-r lg:border-light-outline-variant/50">
@@ -285,7 +285,7 @@ export default function LoginPage({ onAuthSuccess, forceRecovery = false }) {
           </section>
 
           {/* Right Form Panel (same card — unified Sign In | Create Account switch) */}
-          <section className="flex flex-col justify-center gap-gutter-md p-gutter-md sm:p-gutter-lg md:p-gutter-xl lg:col-span-7">
+          <section className="flex flex-col justify-center gap-gutter-md p-4 sm:p-gutter-lg md:p-gutter-xl lg:col-span-7">
             <div className="grid grid-cols-2 rounded-full border border-light-outline-variant/60 bg-light-surface-container-low p-1">
               <Link
                 to="/login"
@@ -488,7 +488,7 @@ export default function LoginPage({ onAuthSuccess, forceRecovery = false }) {
                   required
                   value={identifier}
                   onChange={(e) => setIdentifier(e.target.value)}
-                  placeholder="+91 98765 43210 or you@example.com"
+                  placeholder="Email or mobile number"
                   className="input-stitch pl-10 tabular-nums"
                 />
               </div>

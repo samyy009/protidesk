@@ -144,7 +144,7 @@ export default function RegisterPage({ onAuthSuccess, onSaveArea }) {
       </header>
 
       {/* Unified Single Card (Image + Form inside one container with tab switch) */}
-      <main className="mx-auto flex w-full max-w-5xl flex-1 items-center px-page-margin py-gutter-lg md:px-gutter-lg md:py-gutter-xl">
+      <main className="mx-auto flex w-full max-w-5xl flex-1 items-center px-3 py-4 sm:px-page-margin sm:py-gutter-lg md:px-gutter-lg md:py-gutter-xl">
         <div className="grid w-full grid-cols-1 overflow-hidden rounded-2xl border border-light-outline-variant/70 bg-light-surface-container-lowest shadow-md lg:grid-cols-12">
           {/* Left Brand & Photo Panel (flush inside same card) */}
           <section className="hidden flex-col justify-between bg-fresh-tint/40 lg:col-span-4 lg:flex lg:border-r lg:border-light-outline-variant/50">
@@ -178,7 +178,7 @@ export default function RegisterPage({ onAuthSuccess, onSaveArea }) {
           </section>
 
           {/* Right Registration Panel (same card — unified Sign In | Create Account switch) */}
-          <section className="p-gutter-md sm:p-gutter-lg md:p-gutter-xl lg:col-span-8">
+          <section className="p-4 sm:p-gutter-lg md:p-gutter-xl lg:col-span-8">
             <div className="mb-gutter-md grid grid-cols-2 rounded-full border border-light-outline-variant/60 bg-light-surface-container-low p-1">
               <Link
                 to="/login"

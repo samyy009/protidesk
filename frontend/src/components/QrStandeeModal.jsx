@@ -16,7 +16,7 @@ export default function QrStandeeModal({ stall, onClose }) {
     <div className="qr-print-backdrop fixed inset-0 z-50 flex items-center justify-center bg-pd-ink/60 p-3">
       <div className="relative max-h-[95vh] w-full max-w-[420px] overflow-y-auto rounded-3xl bg-pd-surface-lowest shadow-2xl">
         {/* Controls — hidden when printing */}
-        <div className="no-print flex items-center justify-between border-b border-pd-outline-variant px-4 py-3">
+        <div className="no-print flex flex-wrap items-center justify-between gap-2 border-b border-pd-outline-variant px-4 py-3">
           <span className="text-xs font-bold uppercase tracking-wide text-pd-ink-muted">
             Printable A5 QR Standee
           </span>
@@ -38,8 +38,8 @@ export default function QrStandeeModal({ stall, onClose }) {
         </div>
 
         {/* Printable A5 Standee Card — Styled after Stitch Vendor QR Standee Mockup */}
-        <div className="qr-standee-card mx-auto bg-pd-surface-lowest p-5 text-center">
-          <div className="rounded-3xl border border-pd-outline-variant bg-pd-bg p-6">
+        <div className="qr-standee-card mx-auto bg-pd-surface-lowest p-3 text-center sm:p-5">
+          <div className="rounded-3xl border border-pd-outline-variant bg-pd-bg p-4 sm:p-6">
             <h1 className="font-headline text-4xl font-extrabold tracking-tight text-pd-primary">
               ProtiDesk
             </h1>

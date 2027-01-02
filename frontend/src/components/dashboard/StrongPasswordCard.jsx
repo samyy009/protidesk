@@ -119,7 +119,7 @@ export default function StrongPasswordCard({ role = 'VENDOR', email = '' }) {
                 />
               ))}
             </div>
-            <div className="grid grid-cols-2 gap-1 font-body text-body-sm">
+            <div className="grid grid-cols-1 gap-1 font-body text-body-sm sm:grid-cols-2">
               {[
                 { ok: strength.checks.length, label: '12+ characters' },
                 { ok: strength.checks.upper, label: 'Uppercase A-Z' },

@@ -36,7 +36,7 @@ export default function TermsPage() {
           </p>
         </div>
 
-        <article className="space-y-6 rounded-2xl border border-light-outline-variant/60 bg-light-surface-container-lowest p-gutter-lg shadow-sm md:p-gutter-xl">
+        <article className="space-y-6 break-words rounded-2xl border border-light-outline-variant/60 bg-light-surface-container-lowest p-4 shadow-sm sm:p-gutter-lg md:p-gutter-xl">
           <header className="border-b border-light-surface-container pb-4">
             <p className="inline-flex items-center gap-1.5 font-label text-label-sm uppercase tracking-wide text-light-primary">
               <FileText className="h-4 w-4" /> Terms of Service
