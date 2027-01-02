@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
@@ -7,18 +7,38 @@ import {
   Clock,
   Eye,
   EyeOff,
+  KeyRound,
   Lock,
   User,
 } from 'lucide-react';
 import StitchBrandMark from '../../components/StitchBrandMark';
 import {
+  evaluatePasswordStrength,
+  fetchTrustedAccessProfile,
   getRememberedIdentifier,
   loginAccount,
   requestPasswordReset,
   signOutAccount,
+  updateAccountPassword,
 } from '../../services/authService';
+import { isSupabaseConfigured, supabase } from '../../services/supabaseClient';
 
-export default function LoginPage({ onAuthSuccess }) {
+function readUrlRecoveryInfo() {
+  if (typeof window === 'undefined') return { isRecovery: false, errorDesc: '' };
+  const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+  const search = new URLSearchParams(window.location.search);
+  const type = hash.get('type') || search.get('type') || '';
+  const errorDesc =
+    hash.get('error_description') ||
+    search.get('error_description') ||
+    '';
+  return {
+    isRecovery: type === 'recovery',
+    errorDesc: errorDesc ? errorDesc.replace(/\+/g, ' ') : '',
+  };
+}
+
+export default function LoginPage({ onAuthSuccess, forceRecovery = false }) {
   const location = useLocation();
   const navigate = useNavigate();
   const requestedFrom =
@@ -29,8 +49,122 @@ export default function LoginPage({ onAuthSuccess }) {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
-  const [infoMsg, setInfoMsg] = useState('');
+  const [infoMsg, setInfoMsg] = useState(() =>
+    location.state?.resetSuccess
+      ? 'Password updated! Please sign in with your new password.'
+      : ''
+  );
   const [partnerGate, setPartnerGate] = useState(null);
+
+  // Password recovery state (handles both /reset-password and older /login reset links)
+  const [recoveryMode, setRecoveryMode] = useState(() => {
+    const info = readUrlRecoveryInfo();
+    return Boolean(forceRecovery || info.isRecovery);
+  });
+  const [recoverySessionReady, setRecoverySessionReady] = useState(false);
+  const [recoveryMeta, setRecoveryMeta] = useState({ role: 'BUYER', email: '' });
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  const [showNewPassword, setShowNewPassword] = useState(false);
+
+  useEffect(() => {
+    const info = readUrlRecoveryInfo();
+    if (forceRecovery || info.isRecovery) {
+      setRecoveryMode(true);
+    }
+    if (info.errorDesc) {
+      setRecoveryMode(true);
+      setRecoverySessionReady(false);
+      setErrorMsg(`Reset link invalid or expired: ${info.errorDesc}`);
+    }
+
+    if (!isSupabaseConfigured || !supabase) return undefined;
+    let active = true;
+
+    const loadRecoveryContext = async (session) => {
+      if (!active || !session?.user) return;
+      setRecoverySessionReady(true);
+      const profile = await fetchTrustedAccessProfile(session.user.id).catch(() => null);
+      if (!active) return;
+      setRecoveryMeta({
+        role: profile?.role || 'BUYER',
+        email: profile?.email || session.user.email || '',
+      });
+    };
+
+    if (forceRecovery || info.isRecovery) {
+      supabase.auth.getSession().then(({ data }) => {
+        if (!active) return;
+        if (data?.session?.user) {
+          loadRecoveryContext(data.session);
+        }
+      });
+    }
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!active) return;
+      if (event === 'PASSWORD_RECOVERY') {
+        setRecoveryMode(true);
+        setErrorMsg('');
+        loadRecoveryContext(session);
+      } else if ((forceRecovery || info.isRecovery) && event === 'SIGNED_IN' && session?.user) {
+        loadRecoveryContext(session);
+      }
+    });
+
+    return () => {
+      active = false;
+      subscription?.unsubscribe();
+    };
+  }, [forceRecovery]);
+
+  const handleSetNewPassword = async (e) => {
+    e.preventDefault();
+    setErrorMsg('');
+    setInfoMsg('');
+
+    if (!recoverySessionReady) {
+      setErrorMsg(
+        'Your reset link is missing or expired. Please request a new password reset email from Sign In.'
+      );
+      return;
+    }
+    const strength = evaluatePasswordStrength(
+      newPassword,
+      recoveryMeta.role,
+      recoveryMeta.email
+    );
+    if (!strength.valid) {
+      setErrorMsg(strength.errors.join(' '));
+      return;
+    }
+    if (newPassword !== confirmNewPassword) {
+      setErrorMsg('Passwords do not match. Please re-enter.');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      await updateAccountPassword({
+        newPassword,
+        role: recoveryMeta.role,
+        email: recoveryMeta.email,
+      });
+      await signOutAccount();
+      setNewPassword('');
+      setConfirmNewPassword('');
+      setRecoveryMode(false);
+      setRecoverySessionReady(false);
+      navigate('/login', { replace: true, state: { resetSuccess: true } });
+      setInfoMsg('Password updated! Please sign in with your new password.');
+    } catch (err) {
+      setErrorMsg(err.message || 'Could not update your password. Please try again.');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -165,7 +299,130 @@ export default function LoginPage({ onAuthSuccess }) {
                 Create Account
               </Link>
             </div>
-            {partnerGate ? (
+            {recoveryMode ? (
+              <div className="space-y-gutter-md">
+                <div className="flex items-start gap-3">
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-fresh-tint text-light-primary">
+                    <KeyRound className="h-5 w-5" />
+                  </span>
+                  <div>
+                    <h1 className="font-headline text-headline-md text-light-on-surface">
+                      Set a new password
+                    </h1>
+                    <p className="mt-1 font-body text-body-sm text-light-on-surface-variant">
+                      {recoverySessionReady
+                        ? `Choose a ${
+                            recoveryMeta.role === 'BUYER' ? '8+ character' : 'strong 12+ character'
+                          } password for ${recoveryMeta.email || 'your account'}.`
+                        : 'Open the recovery link sent to your email to verify this session, or request a new link below.'}
+                    </p>
+                  </div>
+                </div>
+
+                <form onSubmit={handleSetNewPassword} className="space-y-gutter-md" noValidate>
+                  <div>
+                    <label
+                      htmlFor="reset-new-password"
+                      className="mb-1.5 block font-label text-label-md text-light-on-surface"
+                    >
+                      New password
+                    </label>
+                    <div className="relative">
+                      <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-light-outline" />
+                      <input
+                        id="reset-new-password"
+                        type={showNewPassword ? 'text' : 'password'}
+                        autoComplete="new-password"
+                        required
+                        disabled={!recoverySessionReady}
+                        value={newPassword}
+                        onChange={(e) => setNewPassword(e.target.value)}
+                        placeholder={
+                          recoveryMeta.role === 'BUYER'
+                            ? 'Minimum 8 characters'
+                            : 'Min 12 chars (A-Z, a-z, 0-9, !@#)'
+                        }
+                        className="input-stitch pl-10 pr-11 disabled:opacity-60"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowNewPassword((prev) => !prev)}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-1 text-light-outline hover:bg-light-surface-container-low hover:text-light-on-surface"
+                        aria-label={showNewPassword ? 'Hide password' : 'Show password'}
+                      >
+                        {showNewPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                      </button>
+                    </div>
+                    {newPassword && (() => {
+                      const s = evaluatePasswordStrength(
+                        newPassword,
+                        recoveryMeta.role,
+                        recoveryMeta.email
+                      );
+                      return (
+                        <p className={`mt-1 font-body text-body-sm ${s.valid ? 'text-light-primary' : 'text-light-secondary'}`}>
+                          Strength: <strong>{s.label}</strong>
+                          {!s.valid && s.errors[0] ? ` · ${s.errors[0]}` : ' · Ready'}
+                        </p>
+                      );
+                    })()}
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="reset-confirm-password"
+                      className="mb-1.5 block font-label text-label-md text-light-on-surface"
+                    >
+                      Confirm new password
+                    </label>
+                    <input
+                      id="reset-confirm-password"
+                      type={showNewPassword ? 'text' : 'password'}
+                      autoComplete="new-password"
+                      required
+                      disabled={!recoverySessionReady}
+                      value={confirmNewPassword}
+                      onChange={(e) => setConfirmNewPassword(e.target.value)}
+                      placeholder="Re-enter new password"
+                      className="input-stitch disabled:opacity-60"
+                    />
+                  </div>
+
+                  {errorMsg && (
+                    <div className="rounded-md border border-light-error/30 bg-light-error-container px-3.5 py-2.5 font-body text-body-sm text-light-on-error-container">
+                      {errorMsg}
+                    </div>
+                  )}
+
+                  {infoMsg && (
+                    <div className="rounded-md border border-light-primary/30 bg-fresh-tint px-3.5 py-2.5 font-body text-body-sm text-light-primary">
+                      {infoMsg}
+                    </div>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={loading || !recoverySessionReady}
+                    className="btn-stitch-primary w-full py-3.5 text-label-lg disabled:opacity-50"
+                  >
+                    <span>{loading ? 'Updating password...' : 'Save New Password'}</span>
+                    <ArrowRight className="h-4 w-4" />
+                  </button>
+                </form>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRecoveryMode(false);
+                    setErrorMsg('');
+                    navigate('/login', { replace: true });
+                  }}
+                  className="btn-stitch-tertiary w-full"
+                >
+                  Back to Sign In
+                </button>
+              </div>
+            ) : partnerGate ? (
             <div className="space-y-4 py-6 text-center">
               <span
                 className={`mx-auto flex h-14 w-14 items-center justify-center rounded-full ${

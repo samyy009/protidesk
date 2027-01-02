@@ -376,7 +376,7 @@ export async function loginAccount({ identifier, password, rememberMe = true }) 
 /**
  * Trigger password reset email via Supabase when configured.
  */
-export async function requestPasswordReset(identifier, redirectPath = '/login') {
+export async function requestPasswordReset(identifier, redirectPath = '/reset-password') {
   const cleanId = identifier.trim();
   if (!cleanId) {
     throw new Error('Enter your registered email address first.');

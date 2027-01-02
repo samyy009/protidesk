@@ -324,7 +324,7 @@ function AppContent() {
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((event, session) => {
-      if (!active || event === 'INITIAL_SESSION') return;
+      if (!active || event === 'INITIAL_SESSION' || event === 'PASSWORD_RECOVERY') return;
       if (event === 'SIGNED_OUT') {
         initialAuthUidRef.current = null;
         setUser(DEFAULT_GUEST_USER);
@@ -857,6 +857,10 @@ function AppContent() {
           element={<LandingPage stalls={stalls} stallsLoading={stallsLoading} />}
         />
         <Route path="/login" element={<LoginPage onAuthSuccess={setUser} />} />
+        <Route
+          path="/reset-password"
+          element={<LoginPage onAuthSuccess={setUser} forceRecovery />}
+        />
         <Route
           path="/register"
           element={<RegisterPage onAuthSuccess={setUser} onSaveArea={setUserArea} />}
