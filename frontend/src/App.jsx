@@ -92,6 +92,8 @@ const DEFAULT_GUEST_USER = {
   mode: 'LOCAL_DEMO',
 };
 
+const useLiveDataOnly = isSupabaseConfigured || isProductionBuild;
+
 function ProductionConfigError() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-light-surface p-6 text-light-on-surface">
@@ -133,19 +135,22 @@ function AppContent() {
     location.pathname === '/partner' || location.pathname.startsWith('/partner/');
 
   const [stalls, setStalls] = useState(() =>
-    loadSafeArray(STORAGE_KEYS.stalls, INITIAL_STALLS)
+    useLiveDataOnly ? [] : loadSafeArray(STORAGE_KEYS.stalls, INITIAL_STALLS)
   );
   const [orders, setOrders] = useState(() =>
-    loadSafeArray(STORAGE_KEYS.orders, INITIAL_ORDERS)
+    useLiveDataOnly ? [] : loadSafeArray(STORAGE_KEYS.orders, INITIAL_ORDERS)
   );
   const [passes, setPasses] = useState(() =>
-    loadSafeArray(STORAGE_KEYS.passes, INITIAL_PASSES)
+    useLiveDataOnly ? [] : loadSafeArray(STORAGE_KEYS.passes, INITIAL_PASSES)
+  );
+  const [zones, setZones] = useState(() =>
+    useLiveDataOnly ? [] : INITIAL_ZONES
   );
   const [zone, setZone] = useState(() =>
-    loadSafeObject(STORAGE_KEYS.zone, INITIAL_ZONES[0])
+    useLiveDataOnly ? null : loadSafeObject(STORAGE_KEYS.zone, INITIAL_ZONES[0])
   );
   const [userArea, setUserArea] = useState(() =>
-    loadLocalState(STORAGE_KEYS.area, INITIAL_ZONES[0].name)
+    useLiveDataOnly ? '' : loadLocalState(STORAGE_KEYS.area, INITIAL_ZONES[0].name)
   );
   const [usual, setUsual] = useState(() =>
     loadLocalState(STORAGE_KEYS.usual, null)
@@ -198,11 +203,32 @@ function AppContent() {
     window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
   }, [location.pathname]);
 
-  // Persist to localStorage for offline/demo resilience
-  useEffect(() => saveLocalState(STORAGE_KEYS.stalls, stalls), [stalls]);
-  useEffect(() => saveLocalState(STORAGE_KEYS.orders, orders), [orders]);
-  useEffect(() => saveLocalState(STORAGE_KEYS.passes, passes), [passes]);
-  useEffect(() => saveLocalState(STORAGE_KEYS.zone, zone), [zone]);
+  // Persist mock/demo state only in local dev without Supabase; purge stale mock keys in live mode
+  useEffect(() => {
+    if (useLiveDataOnly) {
+      try {
+        localStorage.removeItem(STORAGE_KEYS.stalls);
+        localStorage.removeItem(STORAGE_KEYS.orders);
+        localStorage.removeItem(STORAGE_KEYS.passes);
+        localStorage.removeItem(STORAGE_KEYS.zone);
+      } catch {
+        // ignore storage errors
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!useLiveDataOnly) saveLocalState(STORAGE_KEYS.stalls, stalls);
+  }, [stalls]);
+  useEffect(() => {
+    if (!useLiveDataOnly) saveLocalState(STORAGE_KEYS.orders, orders);
+  }, [orders]);
+  useEffect(() => {
+    if (!useLiveDataOnly) saveLocalState(STORAGE_KEYS.passes, passes);
+  }, [passes]);
+  useEffect(() => {
+    if (!useLiveDataOnly && zone) saveLocalState(STORAGE_KEYS.zone, zone);
+  }, [zone]);
   useEffect(() => saveLocalState(STORAGE_KEYS.area, userArea), [userArea]);
   useEffect(() => saveLocalState(STORAGE_KEYS.usual, usual), [usual]);
   useEffect(() => saveLocalState(STORAGE_KEYS.user, user), [user]);
@@ -212,6 +238,7 @@ function AppContent() {
 
   // Free Open-Meteo weather check (once per zone change; rain toast shown at most once per zone)
   useEffect(() => {
+    if (!zone?.centerLat || !zone?.centerLng) return;
     const zoneKey = `${zone.centerLat},${zone.centerLng}`;
     checkRainStatus(zone.centerLat, zone.centerLng).then((w) => {
       setWeather(w);
@@ -224,7 +251,7 @@ function AppContent() {
         });
       }
     });
-  }, [zone.centerLat, zone.centerLng, pushToast, isBuyerRoute]);
+  }, [zone?.centerLat, zone?.centerLng, pushToast, isBuyerRoute]);
 
   // Network offline alert
   useEffect(() => {
@@ -249,17 +276,18 @@ function AppContent() {
       try {
         const res = await fetchInitialProtiDeskData();
         if (!res) return;
+        setZones(Array.isArray(res.zones) ? res.zones : []);
         if (res.zone) {
           setZone((prev) =>
             prev?.id && res.zones?.some((z) => z.id === prev.id) ? prev : res.zone
           );
+        } else {
+          setZone(null);
         }
-        if (res.stalls.length > 0) {
-          setStalls(res.stalls);
-        }
+        setStalls(Array.isArray(res.stalls) ? res.stalls : []);
         if (res.hasSession) {
-          setOrders(res.orders);
-          setPasses(res.passes);
+          setOrders(Array.isArray(res.orders) ? res.orders : []);
+          setPasses(Array.isArray(res.passes) ? res.passes : []);
         } else {
           setOrders([]);
           setPasses([]);
@@ -267,9 +295,9 @@ function AppContent() {
       } catch (err) {
         if (!silent) {
           pushToast({
-            type: 'warning',
-            title: 'Supabase Read Fallback',
-            message: `${err?.message || 'Using local cache'}. Check schema.sql & .env.`,
+            type: 'error',
+            title: 'Could Not Load Live Data',
+            message: err?.message || 'Unable to reach Supabase right now. Please refresh.',
           });
         }
       } finally {
@@ -726,6 +754,22 @@ function AppContent() {
   };
 
   const handleActivatePass = (plan) => {
+    if (useLiveDataOnly && user?.mode !== 'SUPABASE') {
+      pushToast({
+        type: 'warning',
+        title: 'Sign In Required',
+        message: 'Please sign in to activate a weekly routine pass.',
+      });
+      return;
+    }
+    if (!plan?.stallId) {
+      pushToast({
+        type: 'warning',
+        title: 'No Active Stall Available',
+        message: 'A live approved stall is required before activating a pass.',
+      });
+      return;
+    }
     const newPass = {
       id: generateUuid(),
       ...plan,
@@ -781,6 +825,7 @@ function AppContent() {
     orders,
     passes,
     usual,
+    zones,
     zone,
     officePin,
     gymPin,
@@ -807,7 +852,10 @@ function AppContent() {
   return (
     <>
       <Routes>
-        <Route path="/" element={<LandingPage stalls={stalls} />} />
+        <Route
+          path="/"
+          element={<LandingPage stalls={stalls} stallsLoading={stallsLoading} />}
+        />
         <Route path="/login" element={<LoginPage onAuthSuccess={setUser} />} />
         <Route
           path="/register"

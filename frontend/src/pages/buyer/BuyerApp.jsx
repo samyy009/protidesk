@@ -54,7 +54,12 @@ import {
   stallMatchesCategory,
 } from '../../data/foodCatalog';
 import { distanceMeters, formatDistance } from '../../utils/geo';
-import { loadLocalState, saveLocalState } from '../../services/supabaseClient';
+import {
+  isProductionBuild,
+  isSupabaseConfigured,
+  loadLocalState,
+  saveLocalState,
+} from '../../services/supabaseClient';
 import { LANGUAGES, useT } from '../../i18n/translations';
 import { getIstDateKey } from '../../services/dashboardService';
 
@@ -69,10 +74,12 @@ const CATEGORY_ICONS = {
 
 export default function BuyerApp({
   stalls = [],
+  stallsLoading = false,
   weather,
   orders = [],
   passes = [],
   usual,
+  zones = [],
   zone,
   officePin,
   gymPin,
@@ -126,8 +133,10 @@ export default function BuyerApp({
   const isSignedIn =
     user && (user.mode === 'LOCAL_ACCOUNT' || user.mode === 'SUPABASE');
 
+  const liveOnly = isSupabaseConfigured || isProductionBuild;
+  const availableZones = liveOnly ? zones : INITIAL_ZONES;
   const activeAreaLabel =
-    userArea || user?.area || zone?.name || 'Indiranagar, 100ft Rd';
+    userArea || user?.area || zone?.name || (liveOnly ? 'Select your area' : 'Indiranagar, 100ft Rd');
 
   const handleSetProteinGoal = (goal) => {
     setProteinGoal(goal);
@@ -520,25 +529,31 @@ export default function BuyerApp({
                     </button>
                   </div>
                   <div className="mt-2 space-y-1.5">
-                    {INITIAL_ZONES.map((z) => (
-                      <button
-                        key={z.id}
-                        type="button"
-                        onClick={() => {
-                          onUpdateZone?.(z);
-                          onSaveArea?.(z.name);
-                          setLocationMenuOpen(false);
-                        }}
-                        className={`flex w-full items-center justify-between rounded-md px-3 py-2 text-left font-body text-body-sm transition-colors ${
-                          zone?.id === z.id
-                            ? 'bg-fresh-tint font-medium text-light-primary'
-                            : 'hover:bg-light-surface-container-low text-light-on-surface'
-                        }`}
-                      >
-                        <span className="truncate">{z.name}</span>
-                        {zone?.id === z.id && <Check className="h-4 w-4 shrink-0" />}
-                      </button>
-                    ))}
+                    {availableZones.length === 0 ? (
+                      <p className="px-3 py-2 font-body text-body-sm text-light-on-surface-variant">
+                        No active zones published yet.
+                      </p>
+                    ) : (
+                      availableZones.map((z) => (
+                        <button
+                          key={z.id}
+                          type="button"
+                          onClick={() => {
+                            onUpdateZone?.(z);
+                            onSaveArea?.(z.name);
+                            setLocationMenuOpen(false);
+                          }}
+                          className={`flex w-full items-center justify-between rounded-md px-3 py-2 text-left font-body text-body-sm transition-colors ${
+                            zone?.id === z.id
+                              ? 'bg-fresh-tint font-medium text-light-primary'
+                              : 'hover:bg-light-surface-container-low text-light-on-surface'
+                          }`}
+                        >
+                          <span className="truncate">{z.name}</span>
+                          {zone?.id === z.id && <Check className="h-4 w-4 shrink-0" />}
+                        </button>
+                      ))
+                    )}
                   </div>
                   <form onSubmit={handleSaveCustomArea} className="mt-3 flex gap-1.5 border-t border-light-surface-container pt-3">
                     <input
@@ -1155,24 +1170,39 @@ export default function BuyerApp({
                 </div>
               )}
 
-              {visibleStalls.length === 0 ? (
+              {stallsLoading && visibleStalls.length === 0 ? (
+                <div className="grid grid-cols-1 gap-gutter-lg sm:grid-cols-2 lg:grid-cols-4">
+                  {[0, 1, 2, 3].map((idx) => (
+                    <div
+                      key={idx}
+                      className="h-72 animate-pulse rounded-lg border border-light-outline-variant/60 bg-light-surface-container-low"
+                    />
+                  ))}
+                </div>
+              ) : visibleStalls.length === 0 ? (
                 <div className="rounded-xl border border-light-outline-variant/60 bg-light-surface-container-lowest p-gutter-xl text-center">
                   <p className="font-headline text-title-lg text-light-on-surface">
-                    No stalls match your current filter
+                    {selectedCategory !== 'ALL' || normalizedQuery
+                      ? 'No stalls match your current filter'
+                      : 'No active stalls available yet'}
                   </p>
                   <p className="mt-1 font-body text-body-md text-light-on-surface-variant">
-                    Try clearing your search or choosing another food category.
+                    {selectedCategory !== 'ALL' || normalizedQuery
+                      ? 'Try clearing your search or choosing another food category.'
+                      : 'Approved neighbourhood food stalls will appear here automatically once live.'}
                   </p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedCategory('ALL');
-                      setSearchQuery('');
-                    }}
-                    className="btn-stitch-primary mt-4"
-                  >
-                    {t('showAllStalls')}
-                  </button>
+                  {(selectedCategory !== 'ALL' || normalizedQuery) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedCategory('ALL');
+                        setSearchQuery('');
+                      }}
+                      className="btn-stitch-primary mt-4"
+                    >
+                      {t('showAllStalls')}
+                    </button>
+                  )}
                 </div>
               ) : (
                 <div className="grid grid-cols-1 gap-gutter-lg sm:grid-cols-2 lg:grid-cols-4">
@@ -1518,19 +1548,22 @@ export default function BuyerApp({
                         ) : (
                           <button
                             type="button"
+                            disabled={!linkedStall?.id}
                             onClick={() =>
                               onActivatePass?.({
                                 planType: plan.planType,
                                 title: plan.title,
-                                stallId: linkedStall?.id || 'stall-1',
-                                stallName: linkedStall?.name || 'Local Stall',
+                                stallId: linkedStall.id,
+                                stallName: linkedStall.name,
                                 slot: '08:30 AM',
                                 totalDays: plan.days,
                               })
                             }
-                            className="btn-stitch-primary mt-3 w-full py-2 text-label-md"
+                            className="btn-stitch-primary mt-3 w-full py-2 text-label-md disabled:opacity-50"
                           >
-                            {t('activatePass')} ({plan.days} Days)
+                            {linkedStall?.id
+                              ? `${t('activatePass')} (${plan.days} Days)`
+                              : 'No active stall yet'}
                           </button>
                         )}
                       </div>

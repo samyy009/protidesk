@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import StitchBrandMark from '../../components/StitchBrandMark';
 import { getItemImage, HERO_IMAGE } from '../../data/foodCatalog';
+import { isProductionBuild, isSupabaseConfigured } from '../../services/supabaseClient';
 
 const FALLBACK_PICKS = [
   {
@@ -72,7 +73,8 @@ const HOW_IT_WORKS = [
   },
 ];
 
-export default function LandingPage({ stalls = [] }) {
+export default function LandingPage({ stalls = [], stallsLoading = false }) {
+  const liveOnly = isSupabaseConfigured || isProductionBuild;
   const livePicks = stalls
     .filter((s) => s.approvalStatus !== 'SUSPENDED')
     .flatMap((stall) =>
@@ -87,10 +89,11 @@ export default function LandingPage({ stalls = [] }) {
       }))
     );
 
-  const popularPicks =
-    livePicks.length >= 4
-      ? livePicks.slice(0, 4)
-      : [...livePicks, ...FALLBACK_PICKS.slice(livePicks.length, 4)];
+  const popularPicks = liveOnly
+    ? livePicks.slice(0, 4)
+    : livePicks.length >= 4
+    ? livePicks.slice(0, 4)
+    : [...livePicks, ...FALLBACK_PICKS.slice(livePicks.length, 4)];
   return (
     <div className="flex min-h-screen flex-col bg-light-surface text-light-on-surface">
       {/* Sticky Landing Header */}
@@ -206,42 +209,65 @@ export default function LandingPage({ stalls = [] }) {
             </Link>
           </div>
 
-          <div className="grid grid-cols-1 gap-gutter-lg sm:grid-cols-2 lg:grid-cols-4">
-            {popularPicks.map((pick) => (
-              <Link
-                key={pick.key || pick.name}
-                to={`/stall/${pick.id}`}
-                className="group flex flex-col overflow-hidden rounded-lg border border-light-outline-variant/60 bg-light-surface-container-lowest shadow-sm transition-shadow duration-state-change hover:shadow-md"
-              >
-                <div className="h-44 w-full overflow-hidden bg-light-surface-container-low">
-                  <img
-                    src={pick.image}
-                    alt={pick.name}
-                    className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-                  />
-                </div>
-                <div className="flex flex-1 flex-col gap-1 p-gutter-md">
-                  <span className="font-label text-label-sm text-light-primary">
-                    {pick.tag}
-                  </span>
-                  <h3 className="font-headline text-title-lg text-light-on-surface">
-                    {pick.name}
-                  </h3>
-                  <p className="font-body text-body-sm text-light-on-surface-variant">
-                    {pick.vendor}
-                  </p>
-                  <div className="mt-auto flex items-center justify-between border-t border-light-surface-container pt-3">
-                    <span className="font-headline text-title-lg text-light-on-surface tabular-nums">
-                      ₹{pick.price}
-                    </span>
-                    <span className="font-label text-label-md text-light-primary group-hover:underline">
-                      Order →
-                    </span>
-                  </div>
-                </div>
+          {stallsLoading && popularPicks.length === 0 ? (
+            <div className="grid grid-cols-1 gap-gutter-lg sm:grid-cols-2 lg:grid-cols-4">
+              {[0, 1, 2, 3].map((idx) => (
+                <div
+                  key={idx}
+                  className="h-72 animate-pulse rounded-lg border border-light-outline-variant/60 bg-light-surface-container-low"
+                />
+              ))}
+            </div>
+          ) : popularPicks.length === 0 ? (
+            <div className="rounded-xl border border-light-outline-variant/60 bg-light-surface-container-lowest p-gutter-xl text-center">
+              <p className="font-headline text-title-lg text-light-on-surface">
+                No active stalls published yet
+              </p>
+              <p className="mt-1 font-body text-body-md text-light-on-surface-variant">
+                Real approved vendor menus will appear here automatically once live.
+              </p>
+              <Link to="/register" className="btn-stitch-tertiary mt-4">
+                Apply as a Food Partner
               </Link>
-            ))}
-          </div>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-gutter-lg sm:grid-cols-2 lg:grid-cols-4">
+              {popularPicks.map((pick) => (
+                <Link
+                  key={pick.key || pick.name}
+                  to={`/stall/${pick.id}`}
+                  className="group flex flex-col overflow-hidden rounded-lg border border-light-outline-variant/60 bg-light-surface-container-lowest shadow-sm transition-shadow duration-state-change hover:shadow-md"
+                >
+                  <div className="h-44 w-full overflow-hidden bg-light-surface-container-low">
+                    <img
+                      src={pick.image}
+                      alt={pick.name}
+                      className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                    />
+                  </div>
+                  <div className="flex flex-1 flex-col gap-1 p-gutter-md">
+                    <span className="font-label text-label-sm text-light-primary">
+                      {pick.tag}
+                    </span>
+                    <h3 className="font-headline text-title-lg text-light-on-surface">
+                      {pick.name}
+                    </h3>
+                    <p className="font-body text-body-sm text-light-on-surface-variant">
+                      {pick.vendor}
+                    </p>
+                    <div className="mt-auto flex items-center justify-between border-t border-light-surface-container pt-3">
+                      <span className="font-headline text-title-lg text-light-on-surface tabular-nums">
+                        ₹{pick.price}
+                      </span>
+                      <span className="font-label text-label-md text-light-primary group-hover:underline">
+                        Order →
+                      </span>
+                    </div>
+                  </div>
+                </Link>
+              ))}
+            </div>
+          )}
         </section>
 
         {/* How It Works Section */}
