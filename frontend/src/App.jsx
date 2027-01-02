@@ -33,6 +33,8 @@ import LandingPage from './pages/buyer/LandingPage';
 import StallPage from './pages/buyer/StallPage';
 import LoginPage from './pages/auth/LoginPage';
 import RegisterPage from './pages/auth/RegisterPage';
+import TermsPage from './pages/legal/TermsPage';
+import PrivacyPage from './pages/legal/PrivacyPage';
 import AdminLayout from './pages/admin/AdminLayout';
 import AdminOverviewPage from './pages/admin/AdminOverviewPage';
 import AdminApplicationsPage from './pages/admin/AdminApplicationsPage';
@@ -866,6 +868,8 @@ function AppContent() {
           element={<RegisterPage onAuthSuccess={setUser} onSaveArea={setUserArea} />}
         />
 
+        <Route path="/terms" element={<TermsPage />} />
+        <Route path="/privacy" element={<PrivacyPage />} />
         <Route path="/marketplace" element={<BuyerApp {...buyerProps} />} />
         <Route path="/buyer" element={<Navigate to="/marketplace" replace />} />
         <Route path="/stall/:id" element={<StallPage {...buyerProps} />} />

@@ -386,18 +386,18 @@ export default function LandingPage({ stalls = [], stallsLoading = false }) {
               </h3>
               <ul className="mt-3 space-y-2 font-body text-body-sm text-light-on-surface-variant">
                 <li>
-                  <Link to="/marketplace" className="hover:text-light-primary">
-                    Direct UPI (₹0 Platform Fee)
+                  <Link to="/terms" className="hover:text-light-primary">
+                    Terms &amp; Refund Rules (Draft)
                   </Link>
                 </li>
                 <li>
-                  <a href="#how-it-works" className="hover:text-light-primary">
-                    How ProtiDesk Works
-                  </a>
+                  <Link to="/privacy" className="hover:text-light-primary">
+                    Privacy Policy (Draft)
+                  </Link>
                 </li>
                 <li>
-                  <Link to="/marketplace" className="hover:text-light-primary">
-                    Hygiene Verified Stalls
+                  <Link to="/terms#refunds" className="hover:text-light-primary">
+                    Direct UPI &amp; Cancellations
                   </Link>
                 </li>
               </ul>
@@ -406,7 +406,7 @@ export default function LandingPage({ stalls = [], stallsLoading = false }) {
 
           <div className="mt-gutter-xl flex flex-wrap items-center justify-between gap-3 border-t border-light-surface-container pt-gutter-md font-body text-body-sm text-light-on-surface-variant">
             <p>
-              © 2026 ProtiDesk. Fresh, affordable street food around your corner.
+              © {new Date().getFullYear()} ProtiDesk. Fresh, affordable street food around your corner.
             </p>
             <span className="inline-flex items-center gap-1.5 font-label text-label-sm text-light-primary">
               <BadgeCheck className="h-4 w-4" />

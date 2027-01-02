@@ -1654,6 +1654,13 @@ export default function BuyerApp({
               Login
             </Link>
             <span className="text-light-outline-variant">|</span>
+            <Link to="/terms" className="hover:text-light-on-surface">
+              Terms (Draft)
+            </Link>
+            <Link to="/privacy" className="hover:text-light-on-surface">
+              Privacy (Draft)
+            </Link>
+            <span className="text-light-outline-variant">|</span>
             <Link to="/partner" className="hover:text-light-on-surface">
               Partner
             </Link>
