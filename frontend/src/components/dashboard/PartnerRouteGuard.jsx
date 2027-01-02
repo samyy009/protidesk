@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Ban, Clock, Loader2, LogOut, ShieldAlert } from 'lucide-react';
 import StitchBrandMark from '../StitchBrandMark';
+import SupportContact from '../SupportContact';
 import { signOutAccount, verifyTrustedSession } from '../../services/authService';
 import { isSupabaseConfigured, supabase } from '../../services/supabaseClient';
 
@@ -168,6 +169,9 @@ export default function PartnerRouteGuard({ onUserVerified, children }) {
             <p className="mt-2 font-body text-body-md text-light-on-surface-variant">
               {message}
             </p>
+            <div className="mt-3 flex justify-center">
+              <SupportContact compact subject="ProtiDesk Partner Access Support" />
+            </div>
             <button
               type="button"
               onClick={handleSignOut}

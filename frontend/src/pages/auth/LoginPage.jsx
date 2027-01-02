@@ -12,6 +12,7 @@ import {
   User,
 } from 'lucide-react';
 import StitchBrandMark from '../../components/StitchBrandMark';
+import SupportContact from '../../components/SupportContact';
 import {
   evaluatePasswordStrength,
   fetchTrustedAccessProfile,
@@ -447,6 +448,9 @@ export default function LoginPage({ onAuthSuccess, forceRecovery = false }) {
                   ? 'Your partner account has been temporarily suspended. Please contact ProtiDesk support.'
                   : 'Your partner application could not be approved at this time.'}
               </p>
+              <div className="flex justify-center">
+                <SupportContact subject="ProtiDesk Partner Account Support" />
+              </div>
               <button
                 type="button"
                 onClick={handleResetGate}
@@ -570,14 +574,28 @@ export default function LoginPage({ onAuthSuccess, forceRecovery = false }) {
           </form>
 
           {/* Footer link */}
-          <div className="border-t border-light-surface-container pt-gutter-md text-center font-body text-body-md text-light-on-surface-variant">
-            New to ProtiDesk?{' '}
-            <Link
-              to="/register"
-              className="font-label text-label-lg text-light-primary hover:underline"
-            >
-              Create a new account
-            </Link>
+          <div className="space-y-2 border-t border-light-surface-container pt-gutter-md text-center font-body text-body-md text-light-on-surface-variant">
+            <p>
+              New to ProtiDesk?{' '}
+              <Link
+                to="/register"
+                className="font-label text-label-lg text-light-primary hover:underline"
+              >
+                Create a new account
+              </Link>
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-body-sm">
+              <Link to="/terms" className="hover:text-light-primary hover:underline">
+                Terms (Draft)
+              </Link>
+              <span>·</span>
+              <Link to="/privacy" className="hover:text-light-primary hover:underline">
+                Privacy (Draft)
+              </Link>
+            </div>
+            <div className="flex justify-center">
+              <SupportContact compact subject="ProtiDesk Login Support" />
+            </div>
           </div>
             </>
           )}

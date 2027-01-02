@@ -1152,3 +1152,79 @@ export async function toggleSafeClearOutOffer({ offerId, isActive }) {
   }
   return data;
 }
+
+export async function fetchMyAccountDeletionRequest(userId) {
+  const sb = ensureSupabase();
+  const { data, error } = await sb
+    .from('account_deletion_requests')
+    .select('id, status, reason, created_at, reviewed_at')
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (error) {
+    if (isMissingTableError(error)) return { migrationMissing: true, request: null };
+    throw error;
+  }
+  return { migrationMissing: false, request: data || null };
+}
+
+export async function submitAccountDeletionRequest({ userId, email = '', role = 'BUYER', reason = '' }) {
+  const sb = ensureSupabase();
+  const { data, error } = await sb
+    .from('account_deletion_requests')
+    .insert({
+      user_id: userId,
+      user_email: String(email || '').trim() || null,
+      role_snapshot: ['ADMIN', 'VENDOR', 'BUYER'].includes(String(role).toUpperCase())
+        ? String(role).toUpperCase()
+        : 'BUYER',
+      reason: String(reason || '').trim().slice(0, 500) || null,
+      status: 'PENDING',
+    })
+    .select('id, status, reason, created_at')
+    .single();
+
+  if (error) {
+    if (isMissingTableError(error)) return { migrationMissing: true, request: null };
+    throw error;
+  }
+  return { migrationMissing: false, request: data };
+}
+
+export async function fetchAllAccountDeletionRequests() {
+  const sb = ensureSupabase();
+  const { data, error } = await sb
+    .from('account_deletion_requests')
+    .select('id, user_id, user_email, role_snapshot, reason, status, admin_notes, created_at, reviewed_at')
+    .order('created_at', { ascending: false })
+    .limit(50);
+
+  if (error) {
+    if (isMissingTableError(error)) return { migrationMissing: true, requests: [] };
+    throw error;
+  }
+  return { migrationMissing: false, requests: data || [] };
+}
+
+export async function updateAccountDeletionRequestStatus({
+  requestId,
+  status,
+  adminUserId = null,
+}) {
+  const sb = ensureSupabase();
+  const { data, error } = await sb
+    .from('account_deletion_requests')
+    .update({
+      status,
+      reviewed_by: adminUserId || null,
+      reviewed_at: new Date().toISOString(),
+    })
+    .eq('id', requestId)
+    .select('id, status, reviewed_at')
+    .single();
+
+  if (error) throw error;
+  return data;
+}

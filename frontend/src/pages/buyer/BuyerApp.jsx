@@ -29,6 +29,7 @@ import {
   Sparkles,
   Sun,
   Ticket,
+  Trash2,
   User,
   Utensils,
   X,
@@ -37,6 +38,8 @@ import {
 import StitchBrandMark from '../../components/StitchBrandMark';
 import StallMap from '../../components/StallMap';
 import MyOrdersDrawer from '../../components/MyOrdersDrawer';
+import AccountDeletionModal from '../../components/AccountDeletionModal';
+import SupportContact from '../../components/SupportContact';
 import {
   CUSTOMIZATION_OPTIONS,
   INITIAL_ZONES,
@@ -123,6 +126,7 @@ export default function BuyerApp({
   const [upiOrder, setUpiOrder] = useState(null);
   const [copiedUpi, setCopiedUpi] = useState(false);
   const [internalOrdersOpen, setInternalOrdersOpen] = useState(false);
+  const [deletionOpen, setDeletionOpen] = useState(false);
   const [proteinGoal, setProteinGoal] = useState(() =>
     loadLocalState('protidesk_protein_goal_v1', 100)
   );
@@ -711,6 +715,17 @@ export default function BuyerApp({
                         </span>
                       </button>
                     )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProfileMenuOpen(false);
+                        setDeletionOpen(true);
+                      }}
+                      className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left font-body text-body-sm text-light-on-surface-variant hover:bg-light-surface-container-low"
+                    >
+                      <Trash2 className="h-4 w-4 text-light-error" />
+                      Delete Account
+                    </button>
                     <button
                       type="button"
                       onClick={() => {
@@ -1660,6 +1675,7 @@ export default function BuyerApp({
             <Link to="/privacy" className="hover:text-light-on-surface">
               Privacy (Draft)
             </Link>
+            <SupportContact compact subject="ProtiDesk Buyer Support" />
             <span className="text-light-outline-variant">|</span>
             <Link to="/partner" className="hover:text-light-on-surface">
               Partner
@@ -1935,6 +1951,12 @@ export default function BuyerApp({
           </div>
         </div>
       )}
+      {/* Account Deletion Request Modal */}
+      <AccountDeletionModal
+        isOpen={deletionOpen}
+        onClose={() => setDeletionOpen(false)}
+        user={user}
+      />
     </div>
   );
 }

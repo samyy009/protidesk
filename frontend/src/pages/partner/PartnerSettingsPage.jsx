@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { useOutletContext } from 'react-router-dom';
-import { AlertOctagon, CloudRain, QrCode, Store } from 'lucide-react';
+import { AlertOctagon, CloudRain, QrCode, Store, Trash2 } from 'lucide-react';
 import QrStandeeModal from '../../components/QrStandeeModal';
 import PendingChangesBanner from '../../components/dashboard/PendingChangesBanner';
 import StrongPasswordCard from '../../components/dashboard/StrongPasswordCard';
+import AccountDeletionModal from '../../components/AccountDeletionModal';
+import SupportContact from '../../components/SupportContact';
 import { DataStateNotice } from '../../components/dashboard/DataStateNotice';
 import {
   submitPartnerChangeRequest,
@@ -17,6 +19,7 @@ export default function PartnerSettingsPage() {
   const [slotCapacity, setSlotCapacity] = useState(String(stall.slot_capacity || 15));
   const [saving, setSaving] = useState(false);
   const [showQr, setShowQr] = useState(false);
+  const [showDeletion, setShowDeletion] = useState(false);
   const [msg, setMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
 
@@ -233,6 +236,26 @@ export default function PartnerSettingsPage() {
         <div className="lg:col-span-2">
           <StrongPasswordCard role="VENDOR" email={partnerUser?.email || ''} />
         </div>
+
+        <section className="flex flex-col justify-between gap-gutter-md rounded-lg border border-light-outline-variant/60 bg-light-surface-container-lowest p-gutter-md shadow-sm sm:flex-row sm:items-center sm:p-gutter-lg lg:col-span-2">
+          <div className="space-y-1">
+            <h2 className="font-headline text-title-md text-light-on-surface">
+              Support &amp; Account Deletion
+            </h2>
+            <p className="font-body text-body-sm text-light-on-surface-variant">
+              Need help with payouts, stall approval, or removing your partner account?
+            </p>
+            <SupportContact subject="ProtiDesk Partner Support" />
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowDeletion(true)}
+            className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full border border-light-error/40 bg-light-error-container/60 px-4 py-2 font-label text-label-md text-light-on-error-container hover:opacity-90"
+          >
+            <Trash2 className="h-4 w-4" />
+            Request Account Deletion
+          </button>
+        </section>
       </div>
 
       {showQr && (
@@ -248,6 +271,12 @@ export default function PartnerSettingsPage() {
           onClose={() => setShowQr(false)}
         />
       )}
+
+      <AccountDeletionModal
+        isOpen={showDeletion}
+        onClose={() => setShowDeletion(false)}
+        user={partnerUser}
+      />
     </>
   );
 }

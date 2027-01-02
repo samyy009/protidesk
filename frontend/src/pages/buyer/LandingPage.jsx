@@ -7,6 +7,7 @@ import {
   Repeat,
 } from 'lucide-react';
 import StitchBrandMark from '../../components/StitchBrandMark';
+import SupportContact from '../../components/SupportContact';
 import { getItemImage, HERO_IMAGE } from '../../data/foodCatalog';
 import { isProductionBuild, isSupabaseConfigured } from '../../services/supabaseClient';
 
@@ -332,6 +333,9 @@ export default function LandingPage({ stalls = [], stallsLoading = false }) {
                 Connecting commuters and gym-goers with trusted, hygiene-checked
                 neighbourhood street-food vendors.
               </p>
+              <div>
+                <SupportContact compact subject="ProtiDesk Support" />
+              </div>
             </div>
 
             <div>
