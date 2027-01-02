@@ -263,8 +263,8 @@ export default function LoginPage({ onAuthSuccess, forceRecovery = false }) {
           <section className="relative hidden flex-col justify-between bg-fresh-tint/40 lg:col-span-5 lg:flex lg:border-r lg:border-light-outline-variant/50">
             <div className="h-44 w-full overflow-hidden sm:h-52 lg:h-full lg:min-h-[420px]">
               <img
-                src="/images/hero_healthy_bowls.jpg"
-                alt="Fresh Indian sprouts chaat, fruit bowl, paneer salad, and green smoothie"
+                src="/images/pb_fruit_toast.jpg"
+                alt="Whole-grain toast topped with creamy peanut butter, sliced bananas, pomegranate, and chia seeds"
                 className="h-full w-full object-cover"
               />
             </div>

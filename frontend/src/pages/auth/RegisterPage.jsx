@@ -150,22 +150,28 @@ export default function RegisterPage({ onAuthSuccess, onSaveArea }) {
           <section className="hidden flex-col justify-between bg-fresh-tint/40 lg:col-span-4 lg:flex lg:border-r lg:border-light-outline-variant/50">
             <div className="flex-1 overflow-hidden bg-fresh-tint">
               <img
-                src="/images/hero_healthy_bowls.jpg"
-                alt="Fresh sprouts chaat, grilled paneer salad, and seasonal fruit bowls"
-                className="h-full w-full object-cover"
+                src={isPartner ? '/images/stall_raju_cart.jpg' : '/images/stall_freshbowl_popup.jpg'}
+                alt={
+                  isPartner
+                    ? 'Clean stainless-steel morning food stall counter with fresh sprouts, eggs, and serving bowls'
+                    : 'Sunlit outdoor breakfast pop-up bar with overnight oats jars, fresh fruit, and takeaway bowls'
+                }
+                className="h-full w-full object-cover transition-opacity duration-200"
               />
             </div>
             <div className="space-y-2 border-t border-light-outline-variant/40 bg-light-surface-container-lowest p-gutter-md">
               <h1 className="font-headline text-title-lg text-light-on-surface">
-                Join your neighbourhood healthy food network.
+                {isPartner
+                  ? 'Grow your morning stall with zero commission.'
+                  : 'Join your neighbourhood healthy food network.'}
               </h1>
               <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 font-label text-label-sm text-light-primary">
+                <span className={`inline-flex items-center gap-1.5 font-label text-label-sm ${isPartner ? 'text-light-secondary' : 'text-light-primary'}`}>
                   <BadgeCheck className="h-4 w-4" />
-                  Hygiene-checked stalls
+                  {isPartner ? 'Direct UPI · 0% Fee' : 'Hygiene-checked stalls'}
                 </span>
                 <span className="font-label text-label-sm text-light-secondary tabular-nums">
-                  From ₹45
+                  {isPartner ? 'Verified Partner' : 'From ₹45'}
                 </span>
               </div>
             </div>
