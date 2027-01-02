@@ -87,7 +87,7 @@ export default function PartnerChangeRequestsPage() {
       <DataStateNotice
         type="info"
         title="How Food Partner edits work"
-        description="Edits to Menu dishes, Prices, Stall UPI, Slot Capacity, Location, Timings, and Clear-Out deals are sent to ProtiDesk Admin first and go live once approved. Live order fulfillment, -1/+1 portion counts, and Rain/Emergency Pause remain instant."
+        description="Edits to Menu dishes, Prices, Stall UPI, Slot Capacity, Location/Timings (>150 m), and Clear-Out discounts outside 15–30% go to ProtiDesk Admin for approval first. Live order fulfillment, -1 / +5 / Out portion stock adjustments, 15–30% Clear-Out deals, ≤150 m GPS check-ins, and Rain/Emergency Pause remain instant."
       />
 
       {/* Filter Pills */}

@@ -142,7 +142,7 @@ export default function AdminZonesPage() {
           }
         />
       ) : (
-        <section className="grid grid-cols-1 gap-gutter-md sm:grid-cols-2 lg:grid-cols-4">
+        <section className="grid grid-cols-1 gap-gutter-md sm:grid-cols-2 lg:grid-cols-3">
           {zones.map((z) => {
             const selected = activeZone?.id === z.id;
             const densityVal = Number(z.density) || 0;
@@ -166,14 +166,16 @@ export default function AdminZonesPage() {
                     : 'border-light-outline-variant/60 bg-light-surface-container-lowest hover:bg-light-surface-container-low/50'
                 }`}
               >
-                <div className="flex w-full items-center justify-between gap-2">
-                  <h2 className="truncate font-headline text-title-lg text-light-on-surface">
-                    {z.name}
-                  </h2>
-                  <div className="flex shrink-0 items-center gap-1.5">
-                    <span className={`rounded-full px-2 py-0.5 font-label text-label-sm ${densityTone}`}>
+                <div className="flex w-full items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <h2 className="font-headline text-title-lg leading-snug text-light-on-surface">
+                      {z.name}
+                    </h2>
+                    <span className={`inline-flex rounded-full px-2 py-0.5 font-label text-label-sm ${densityTone}`}>
                       {densityLabel}
                     </span>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
                     <span
                       role="button"
                       tabIndex={0}
@@ -239,6 +241,7 @@ export default function AdminZonesPage() {
               </h2>
               <button
                 type="button"
+                aria-label="Close zone modal"
                 onClick={() => setModalOpen(false)}
                 className="rounded-full p-1.5 text-light-on-surface-variant hover:bg-light-surface-container-low"
               >

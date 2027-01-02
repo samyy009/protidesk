@@ -34,6 +34,11 @@ const lockdownMigrationPath = path.join(
   'migrations',
   '007_production_lockdown.sql'
 );
+const signupTriggerMigrationPath = path.join(
+  supabaseDir,
+  'migrations',
+  '008_safe_auth_signup_trigger.sql'
+);
 const devDemoPath = path.join(supabaseDir, 'dev_demo_rls.sql');
 const automationsPath = path.join(supabaseDir, 'migrations', 'automations.sql');
 
@@ -109,6 +114,7 @@ for (const [name, p] of [
   ['backend/supabase/migrations/005_security_guards_and_rls_hardening.sql', hardeningMigrationPath],
   ['backend/supabase/migrations/006_instant_safe_ops_rpc.sql', safeOpsMigrationPath],
   ['backend/supabase/migrations/007_production_lockdown.sql', lockdownMigrationPath],
+  ['backend/supabase/migrations/008_safe_auth_signup_trigger.sql', signupTriggerMigrationPath],
   ['backend/supabase/dev_demo_rls.sql', devDemoPath],
   ['backend/supabase/migrations/automations.sql', automationsPath],
 ]) {
@@ -239,7 +245,17 @@ if (/return\s+updatePartnerOrderStatus\s*\(\s*orderId\s*,\s*'CANCELLED'\s*\)/.te
   process.exit(1);
 }
 
+const signupTriggerSql = fs.readFileSync(signupTriggerMigrationPath, 'utf8');
+if (
+  !/ACCOUNT_EMAIL_CONFLICT/.test(signupTriggerSql) ||
+  !/auth_uid\s+IS\s+NULL\s+AND\s+role\s*=\s*'BUYER'/i.test(signupTriggerSql) ||
+  !/REVOKE\s+EXECUTE\s+ON\s+FUNCTION\s+public\.handle_new_auth_user/i.test(signupTriggerSql)
+) {
+  console.error('❌ backend/supabase/migrations/008_safe_auth_signup_trigger.sql failed integrity check.');
+  process.exit(1);
+}
+
 const lineCount = schemaSql.split(/\r?\n/).length;
 console.log(
-  `✅ Schema integrity OK: backend/supabase/schema.sql (${lineCount} lines, 7 tables, strict triggers, FK/RLS indexes, 5 RPCs, Realtime) + Migrations 002/003/005/006/007 + admin_partner_dashboards.sql + automations.sql + safe services verified.`
+  `✅ Schema integrity OK: backend/supabase/schema.sql (${lineCount} lines, 7 tables, strict triggers, FK/RLS indexes, 5 RPCs, Realtime) + Migrations 002/003/005/006/007/008 + admin_partner_dashboards.sql + automations.sql + safe services verified.`
 );

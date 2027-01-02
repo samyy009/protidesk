@@ -269,23 +269,60 @@ SET search_path = ''
 AS $$
 DECLARE
   v_user_id UUID;
+  v_existing_buyer_id UUID;
   v_full_name TEXT;
   v_phone TEXT;
+  v_safe_phone TEXT;
   v_business_name TEXT;
+  v_clean_email TEXT;
 BEGIN
+  v_clean_email := NULLIF(LOWER(TRIM(COALESCE(NEW.email, ''))), '');
   v_full_name := COALESCE(NULLIF(TRIM(NEW.raw_user_meta_data->>'full_name'), ''), split_part(COALESCE(NEW.email, 'user'), '@', 1));
   v_phone := NULLIF(TRIM(COALESCE(NEW.raw_user_meta_data->>'phone', '')), '');
 
-  INSERT INTO public.users (auth_uid, email, full_name, phone, role)
-  VALUES (
-    NEW.id,
-    NEW.email,
-    v_full_name,
-    CASE WHEN v_phone IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.users u WHERE u.phone = v_phone) THEN v_phone ELSE NULL END,
-    'BUYER'
-  )
-  ON CONFLICT (auth_uid) DO UPDATE SET email = COALESCE(public.users.email, EXCLUDED.email)
-  RETURNING id INTO v_user_id;
+  SELECT id INTO v_user_id
+  FROM public.users
+  WHERE auth_uid = NEW.id
+  LIMIT 1;
+
+  IF v_user_id IS NULL THEN
+    IF v_clean_email IS NOT NULL THEN
+      SELECT id INTO v_existing_buyer_id
+      FROM public.users
+      WHERE LOWER(email) = v_clean_email
+        AND auth_uid IS NULL
+        AND role = 'BUYER'
+      LIMIT 1;
+    END IF;
+
+    v_safe_phone := CASE
+      WHEN v_phone IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.users u WHERE u.phone = v_phone)
+      THEN v_phone
+      ELSE NULL
+    END;
+
+    IF v_existing_buyer_id IS NOT NULL THEN
+      UPDATE public.users
+      SET
+        auth_uid = NEW.id,
+        full_name = COALESCE(NULLIF(TRIM(public.users.full_name), ''), v_full_name),
+        phone = COALESCE(public.users.phone, v_safe_phone)
+      WHERE id = v_existing_buyer_id
+      RETURNING id INTO v_user_id;
+    ELSE
+      IF v_clean_email IS NOT NULL AND EXISTS (
+        SELECT 1 FROM public.users WHERE LOWER(email) = v_clean_email
+      ) THEN
+        RAISE EXCEPTION 'ACCOUNT_EMAIL_CONFLICT: A public.users profile with email % already exists and cannot be auto-linked.', v_clean_email
+          USING ERRCODE = '23505';
+      END IF;
+
+      INSERT INTO public.users (auth_uid, email, full_name, phone, role)
+      VALUES (NEW.id, COALESCE(v_clean_email, NEW.email), v_full_name, v_safe_phone, 'BUYER')
+      ON CONFLICT (auth_uid) DO UPDATE SET email = COALESCE(public.users.email, EXCLUDED.email)
+      RETURNING id INTO v_user_id;
+    END IF;
+  END IF;
 
   v_business_name := NULLIF(TRIM(COALESCE(NEW.raw_user_meta_data->>'business_name', '')), '');
   IF v_business_name IS NOT NULL AND v_user_id IS NOT NULL AND to_regclass('public.partner_applications') IS NOT NULL THEN
@@ -297,7 +334,7 @@ BEGIN
       v_full_name,
       v_business_name,
       COALESCE(v_phone, 'Not provided'),
-      NEW.email,
+      COALESCE(v_clean_email, NEW.email),
       COALESCE(NULLIF(TRIM(NEW.raw_user_meta_data->>'area'), ''), 'Pending Zone'),
       NULLIF(TRIM(COALESCE(NEW.raw_user_meta_data->>'fssai_number', '')), ''),
       'DOC_PENDING',

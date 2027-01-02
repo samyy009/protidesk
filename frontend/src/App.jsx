@@ -499,6 +499,7 @@ export default function App() {
       paymentStatus: 'PAY_AT_PICKUP',
       status: 'PREPPING',
       twoMinsAway: false,
+      isLocalPreview: user?.mode !== 'SUPABASE',
       createdAt: new Date().toISOString(),
     };
 
@@ -749,7 +750,7 @@ export default function App() {
   return (
     <>
       <Routes>
-        <Route path="/" element={<LandingPage />} />
+        <Route path="/" element={<LandingPage stalls={stalls} />} />
         <Route path="/login" element={<LoginPage onAuthSuccess={setUser} />} />
         <Route
           path="/register"

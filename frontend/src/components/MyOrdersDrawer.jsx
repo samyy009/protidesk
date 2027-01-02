@@ -122,6 +122,23 @@ export default function MyOrdersDrawer({
                             {order.customizations.join(', ')}
                           </p>
                         )}
+                        {order.isLocalPreview && (
+                          <span className="mt-1 inline-flex rounded-full bg-warm-tint px-2 py-0.5 font-label text-label-sm text-light-secondary">
+                            Local Preview · Sign in to sync
+                          </span>
+                        )}
+                        {!order.isLocalPreview && order.paymentStatus === 'PAID' && (
+                          <span className="mt-1 inline-flex rounded-full bg-fresh-tint px-2 py-0.5 font-label text-label-sm text-light-primary">
+                            Verified Paid{order.paymentUtr ? ` · ${order.paymentUtr}` : ''}
+                          </span>
+                        )}
+                        {!order.isLocalPreview &&
+                          (order.paymentStatus === 'CLAIMED_PAID' ||
+                            order.paymentStatus === 'UPI_CLAIMED') && (
+                            <span className="mt-1 inline-flex rounded-full bg-warm-tint px-2 py-0.5 font-label text-label-sm text-light-secondary">
+                              Payment Claimed · Pending Vendor Verify
+                            </span>
+                          )}
                       </div>
 
                       <span

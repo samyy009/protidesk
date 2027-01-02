@@ -103,7 +103,7 @@ export default function AdminWastePage() {
               Daily Unsold Trend (portions)
             </h2>
             <p className="font-body text-body-sm text-light-on-surface-variant">
-              Derived from `daily_inventory_logs` across the last 7 days
+              Derived from daily inventory logs across the last 7 days
             </p>
           </div>
           <span className="rounded-full bg-fresh-tint px-3 py-1 font-label text-label-md text-light-primary tabular-nums">

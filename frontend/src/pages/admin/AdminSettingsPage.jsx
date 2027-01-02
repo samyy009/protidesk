@@ -40,7 +40,7 @@ export default function AdminSettingsPage() {
               Administrator Profile
             </h2>
             <p className="font-body text-body-sm text-light-on-surface-variant">
-              Verified against trusted `public.users` record
+              Verified against trusted public user record
             </p>
           </div>
         </div>

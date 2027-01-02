@@ -64,6 +64,11 @@ export default function AdminPartnersPage({ mode = 'partners' }) {
   };
 
   useEffect(() => {
+    setQuery('');
+    setFilter('ALL');
+  }, [mode]);
+
+  useEffect(() => {
     load({ silent: realtimeTick > 0 });
   }, [realtimeTick]);
 
@@ -386,6 +391,7 @@ export default function AdminPartnersPage({ mode = 'partners' }) {
               </div>
               <button
                 type="button"
+                aria-label="Close stall details"
                 onClick={() => setDetailStall(null)}
                 className="rounded-full p-1.5 text-light-on-surface-variant hover:bg-light-surface-container-low"
               >
@@ -453,6 +459,7 @@ export default function AdminPartnersPage({ mode = 'partners' }) {
               </h2>
               <button
                 type="button"
+                aria-label="Close add stall modal"
                 onClick={() => setShowAddModal(false)}
                 className="rounded-full p-1.5 text-light-on-surface-variant hover:bg-light-surface-container-low"
               >

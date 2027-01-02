@@ -11,6 +11,7 @@ import {
   Phone,
   ShoppingBag,
   Store,
+  X,
 } from 'lucide-react';
 import StitchBrandMark from '../../components/StitchBrandMark';
 import {
@@ -35,6 +36,7 @@ export default function RegisterPage({ onAuthSuccess, onSaveArea }) {
   const [errorMsg, setErrorMsg] = useState('');
   const [infoMsg, setInfoMsg] = useState('');
   const [submittedPartner, setSubmittedPartner] = useState(null);
+  const [legalModal, setLegalModal] = useState(null); // 'terms' | 'privacy' | null
 
   const isPartner = accountType === 'PARTNER';
 
@@ -517,21 +519,21 @@ export default function RegisterPage({ onAuthSuccess, onSaveArea }) {
             {/* Legal copy */}
             <p className="font-body text-body-sm text-light-on-surface-variant sm:col-span-2">
               By registering, you agree to ProtiDesk&apos;s{' '}
-              <a
-                href="#terms"
-                onClick={(e) => e.preventDefault()}
+              <button
+                type="button"
+                onClick={() => setLegalModal('terms')}
                 className="font-medium text-light-primary underline underline-offset-2 hover:text-light-primary-container"
               >
                 Terms of Service
-              </a>{' '}
+              </button>{' '}
               and{' '}
-              <a
-                href="#privacy"
-                onClick={(e) => e.preventDefault()}
+              <button
+                type="button"
+                onClick={() => setLegalModal('privacy')}
                 className="font-medium text-light-primary underline underline-offset-2 hover:text-light-primary-container"
               >
                 Privacy Policy
-              </a>
+              </button>
               .
             </p>
 
@@ -570,6 +572,53 @@ export default function RegisterPage({ onAuthSuccess, onSaveArea }) {
           )}
         </section>
       </main>
+
+      {legalModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-light-on-surface/50 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label={legalModal === 'terms' ? 'Terms of Service' : 'Privacy Policy'}
+        >
+          <div className="max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-xl border border-light-outline-variant bg-light-surface-container-lowest p-gutter-lg shadow-2xl">
+            <div className="flex items-center justify-between gap-2 border-b border-light-surface-container pb-3">
+              <h2 className="font-headline text-title-lg text-light-on-surface">
+                {legalModal === 'terms' ? 'ProtiDesk Pilot Terms of Service' : 'ProtiDesk Privacy Policy'}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setLegalModal(null)}
+                className="rounded-full p-1 text-light-outline hover:bg-light-surface-container-low"
+                aria-label="Close legal dialog"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            {legalModal === 'terms' ? (
+              <div className="mt-4 space-y-3 font-body text-body-sm text-light-on-surface-variant">
+                <p><strong>Pure Connector Platform:</strong> ProtiDesk connects buyers directly with independent street food vendors for express pickup. ProtiDesk does not own inventory, kitchens, or delivery riders.</p>
+                <p><strong>Direct Vendor Payments (₹0 Fee):</strong> All payments are settled directly between buyer and vendor via UPI or cash at pickup. Clicking &ldquo;I&apos;ve Paid&rdquo; notifies the vendor to verify receipt before handover.</p>
+                <p><strong>Food Safety &amp; Hygiene:</strong> Hygiene checklists and FSSAI numbers are submitted/reviewed during partner onboarding. Independent vendors remain responsible for food preparation and local compliance.</p>
+                <p><strong>Pickup &amp; No-Shows:</strong> Reserve slots you plan to pick up. Orders cancelled or unpicked outside vendor closing hours may be reclaimed by the vendor to reduce perishable food waste.</p>
+              </div>
+            ) : (
+              <div className="mt-4 space-y-3 font-body text-body-sm text-light-on-surface-variant">
+                <p><strong>Data Collected:</strong> Your name, email, phone number, area preference, and pickup order history are stored securely in Supabase PostgreSQL with strict Row Level Security (RLS).</p>
+                <p><strong>Access Control:</strong> Buyers can only read their own orders and routine passes. Food Partners can only access orders for their approved stall(s). Public anonymous visitors can only browse active approved stalls and menus.</p>
+                <p><strong>Location &amp; Weather:</strong> Browser GPS coordinates (when allowed) are used locally to compute walking distances and fetch weather/rain alerts from Open-Meteo without API keys.</p>
+                <p><strong>Account Changes:</strong> Contact your ProtiDesk pilot coordinator or platform admin to request data correction or deletion.</p>
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={() => setLegalModal(null)}
+              className="btn-stitch-primary mt-5 w-full"
+            >
+              Got it
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
