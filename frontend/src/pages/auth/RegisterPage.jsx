@@ -19,6 +19,7 @@ import {
   registerBuyerAccount,
   registerPartnerApplication,
 } from '../../services/authService';
+import { isProductionBuild, isSupabaseConfigured } from '../../services/supabaseClient';
 
 export default function RegisterPage({ onAuthSuccess, onSaveArea }) {
   const navigate = useNavigate();
@@ -39,6 +40,7 @@ export default function RegisterPage({ onAuthSuccess, onSaveArea }) {
   const [legalModal, setLegalModal] = useState(null); // 'terms' | 'privacy' | null
 
   const isPartner = accountType === 'PARTNER';
+  const emailRequired = isPartner || isSupabaseConfigured || isProductionBuild;
 
   const handleSelectPartner = () => {
     setErrorMsg('');
@@ -64,8 +66,12 @@ export default function RegisterPage({ onAuthSuccess, onSaveArea }) {
       setErrorMsg('Please enter a valid 10-digit mobile number.');
       return;
     }
-    if (isPartner && (!email.trim() || !email.includes('@'))) {
-      setErrorMsg('Please enter a valid email address for Partner Hub login.');
+    if (emailRequired && (!email.trim() || !email.includes('@'))) {
+      setErrorMsg(
+        isPartner
+          ? 'Please enter a valid email address for Partner Hub login.'
+          : 'Please enter a valid email address to create your ProtiDesk account.'
+      );
       return;
     }
     if (isPartner) {
@@ -384,7 +390,7 @@ export default function RegisterPage({ onAuthSuccess, onSaveArea }) {
                 className="mb-1.5 block font-label text-label-md text-light-on-surface"
               >
                 Email address{' '}
-                {!isPartner && (
+                {!emailRequired && (
                   <span className="font-normal text-light-on-surface-variant">
                     (optional)
                   </span>
@@ -396,7 +402,7 @@ export default function RegisterPage({ onAuthSuccess, onSaveArea }) {
                   id="reg-email"
                   type="email"
                   autoComplete="email"
-                  required={isPartner}
+                  required={emailRequired}
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder={isPartner ? 'partner@stall.com' : 'aarav@example.com'}

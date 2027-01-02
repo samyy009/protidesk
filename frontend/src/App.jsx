@@ -8,6 +8,8 @@ import {
 } from './data/mockStalls';
 import { checkRainStatus } from './services/weatherService';
 import {
+  isProductionBuild,
+  isSupabaseConfigMissingInProd,
   isSupabaseConfigured,
   generateUuid,
   fetchInitialProtiDeskData,
@@ -90,7 +92,36 @@ const DEFAULT_GUEST_USER = {
   mode: 'LOCAL_DEMO',
 };
 
+function ProductionConfigError() {
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-light-surface p-6 text-light-on-surface">
+      <div className="w-full max-w-md rounded-2xl border border-light-error/30 bg-light-surface-container-lowest p-8 text-center shadow-md">
+        <h1 className="font-headline text-headline-md text-light-error">
+          Service Configuration Error
+        </h1>
+        <p className="mt-3 font-body text-body-md text-light-on-surface-variant">
+          ProtiDesk cannot start in production because the required Supabase
+          environment variables (<code className="font-mono text-mono-sm">VITE_SUPABASE_URL</code>{' '}
+          and <code className="font-mono text-mono-sm">VITE_SUPABASE_ANON_KEY</code>)
+          are not configured.
+        </p>
+        <p className="mt-3 font-body text-body-sm text-light-on-surface-variant">
+          Local demo accounts and mock data are disabled in production builds.
+          Configure these variables in your hosting dashboard and redeploy.
+        </p>
+      </div>
+    </div>
+  );
+}
+
 export default function App() {
+  if (isSupabaseConfigMissingInProd) {
+    return <ProductionConfigError />;
+  }
+  return <AppContent />;
+}
+
+function AppContent() {
   const location = useLocation();
   const isBuyerRoute =
     location.pathname === '/marketplace' ||
@@ -479,6 +510,15 @@ export default function App() {
       return null;
     }
 
+    if ((isSupabaseConfigured || isProductionBuild) && user?.mode !== 'SUPABASE') {
+      pushToast({
+        type: 'warning',
+        title: 'Sign In Required',
+        message: 'Please sign in to your ProtiDesk account to place a live pickup order.',
+      });
+      return null;
+    }
+
     const prevStock = item.stock;
     const prevSold = item.sold || 0;
     const prevSavedCount = targetStall.clearOutSavedCount || 0;
@@ -577,12 +617,13 @@ export default function App() {
             message: err?.message || 'Could not confirm order on server. Stock restored.',
           });
         });
-    } else if (isSupabaseConfigured) {
+    } else if (isSupabaseConfigured || isProductionBuild) {
       pushToast({
-        type: 'info',
-        title: `Local Preview #${code} (Not Sent)`,
-        message: 'Sign in so orders save to Supabase and reach the Food Partner Hub.',
+        type: 'warning',
+        title: 'Order Not Placed',
+        message: 'Sign in with your Supabase account to place a live order.',
       });
+      return null;
     } else {
       playOrderChime('order');
       pushToast({

@@ -115,6 +115,12 @@ try {
   });
   assert.equal(legacyLogin.id, 'legacy-1');
 
+  assert.equal(typeof sb.shouldAllowLocalDemo, 'function');
+  assert.equal(sb.shouldAllowLocalDemo({ isProd: true, configured: false }), false);
+  assert.equal(sb.shouldAllowLocalDemo({ isProd: true, configured: true }), false);
+  assert.equal(sb.shouldAllowLocalDemo({ isProd: false, configured: true }), false);
+  assert.equal(sb.shouldAllowLocalDemo({ isProd: false, configured: false }), true);
+
   const resetMsg = await auth.requestPasswordReset('rohan@protidesk.in');
   assert.match(resetMsg, /local demo mode/i);
 

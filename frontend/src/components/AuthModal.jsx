@@ -1,7 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { X, ShieldCheck, MapPin, Navigation, Mail, Sparkles } from 'lucide-react';
-import { isSupabaseConfigured, supabase, upsertAppUserProfile } from '../services/supabaseClient';
+import {
+  isProductionBuild,
+  isSupabaseConfigured,
+  supabase,
+  upsertAppUserProfile,
+} from '../services/supabaseClient';
 import { fetchTrustedAccessProfile } from '../services/authService';
 import StallMap from './StallMap';
 
@@ -115,6 +120,7 @@ export default function AuthModal({
   };
 
   const handleDemoLogin = () => {
+    if (isProductionBuild || isSupabaseConfigured) return;
     onSavePins(draftOffice, draftGym);
     onAuthSuccess({
       id: 'demo-buyer',
@@ -160,8 +166,10 @@ export default function AuthModal({
             </h2>
             <p className="text-xs text-pd-ink-muted">
               {isSupabaseConfigured
-                ? 'Supabase Auth connected — or use 1-Tap Demo Mode.'
-                : '₹0 Local Demo Mode active (no SMS/API fees required).'}
+                ? 'Sign in securely with Supabase Auth.'
+                : isProductionBuild
+                ? 'Supabase configuration is required in production.'
+                : 'Local dev demo mode active (no API fees required).'}
             </p>
           </div>
           <button
@@ -173,18 +181,20 @@ export default function AuthModal({
           </button>
         </div>
 
-        {/* 1-Tap Demo Role Buttons */}
+        {/* Quick Access (local demo button disabled in production / live Supabase) */}
         <div className="mt-4 rounded-2xl border border-pd-outline-variant bg-pd-surface-low p-3.5">
           <p className="flex items-center gap-1.5 text-xs font-bold text-pd-primary">
             <Sparkles className="h-3.5 w-3.5" /> Quick Access
           </p>
-          <div className="mt-2 grid grid-cols-2 gap-2">
-            <button
-              onClick={handleDemoLogin}
-              className="rounded-full bg-pd-primary px-2 py-2 text-xs font-semibold text-pd-on-primary hover:bg-pd-primary-container"
-            >
-              Buyer Guest
-            </button>
+          <div className={`mt-2 grid gap-2 ${!isProductionBuild && !isSupabaseConfigured ? 'grid-cols-2' : 'grid-cols-1'}`}>
+            {!isProductionBuild && !isSupabaseConfigured && (
+              <button
+                onClick={handleDemoLogin}
+                className="rounded-full bg-pd-primary px-2 py-2 text-xs font-semibold text-pd-on-primary hover:bg-pd-primary-container"
+              >
+                Buyer Guest
+              </button>
+            )}
             <Link
               to="/login"
               onClick={onClose}
@@ -194,7 +204,7 @@ export default function AuthModal({
             </Link>
           </div>
           <p className="mt-2 text-[11px] text-pd-ink-muted">
-            Partner and Admin dashboards require verified Supabase credentials.
+            Partner, Admin, and live Buyer accounts use verified Supabase credentials.
           </p>
         </div>
 

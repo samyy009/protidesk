@@ -1,4 +1,5 @@
 import {
+  isProductionBuild,
   isSupabaseConfigured,
   supabase,
   upsertAppUserProfile,
@@ -149,6 +150,18 @@ export async function registerBuyerAccount({
   const cleanEmail = email.trim().toLowerCase();
   const cleanArea = area.trim();
 
+  if (isProductionBuild && !isSupabaseConfigured) {
+    throw new Error(
+      'Database configuration is missing in production. Contact the ProtiDesk team.'
+    );
+  }
+
+  if (isSupabaseConfigured && !cleanEmail) {
+    throw new Error(
+      'Please enter a valid email address so your account syncs securely with Supabase.'
+    );
+  }
+
   if (isSupabaseConfigured && supabase && cleanEmail) {
     const { data, error } = await supabase.auth.signUp({
       email: cleanEmail,
@@ -192,7 +205,13 @@ export async function registerBuyerAccount({
     };
   }
 
-  // Local account store fallback (demo / no-Supabase mode)
+  if (isProductionBuild) {
+    throw new Error(
+      'Local demo accounts are disabled in production. Configure Supabase Auth to continue.'
+    );
+  }
+
+  // Local account store fallback (local dev / no-Supabase mode only)
   const accounts = getLocalAccounts();
   const normPhone = normalizeIdentifier(cleanPhone);
   const normEmail = cleanEmail ? normalizeIdentifier(cleanEmail) : '';
@@ -244,6 +263,12 @@ export async function loginAccount({ identifier, password, rememberMe = true }) 
     } catch {
       // ignore storage errors
     }
+  }
+
+  if (isProductionBuild && !isSupabaseConfigured) {
+    throw new Error(
+      'Sign-in is unavailable because Supabase is not configured for this production deployment.'
+    );
   }
 
   // 1. Attempt Supabase password login when configured and identifier looks like email
@@ -320,7 +345,13 @@ export async function loginAccount({ identifier, password, rememberMe = true }) 
     };
   }
 
-  // 2. Check local registered buyer accounts (never match passwordless Supabase mirrors)
+  if (isSupabaseConfigured || isProductionBuild) {
+    throw new Error(
+      'Please sign in with your registered email address (phone-only local demo login is disabled when Supabase or production mode is active).'
+    );
+  }
+
+  // 2. Check local registered buyer accounts (local dev only; never match passwordless Supabase mirrors)
   const accounts = getLocalAccounts().filter(
     (a) => a.authSource !== 'SUPABASE' && a.mode !== 'SUPABASE'
   );
@@ -349,6 +380,14 @@ export async function requestPasswordReset(identifier, redirectPath = '/login') 
   const cleanId = identifier.trim();
   if (!cleanId) {
     throw new Error('Enter your registered email address first.');
+  }
+  if (isProductionBuild && !isSupabaseConfigured) {
+    throw new Error(
+      'Password reset is unavailable because Supabase Auth is not configured in production.'
+    );
+  }
+  if (isSupabaseConfigured && !cleanId.includes('@')) {
+    throw new Error('Enter your registered email address to receive a password reset link.');
   }
   if (isSupabaseConfigured && supabase && cleanId.includes('@')) {
     const redirectTo =
