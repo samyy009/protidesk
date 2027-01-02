@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
-import { NavLink, Link } from 'react-router-dom';
+import { NavLink, Link, useNavigate } from 'react-router-dom';
 import {
   Bell,
   LogOut,
   Menu,
   PanelLeftClose,
   PanelLeftOpen,
+  Search,
   X,
 } from 'lucide-react';
 import { getInitials } from '../../services/dashboardService';
@@ -30,9 +31,18 @@ export default function DashboardShell({
   onLogout,
   children,
 }) {
+  const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [navSearch, setNavSearch] = useState('');
+
+  const trimmedSearch = navSearch.trim().toLowerCase();
+  const searchMatches = trimmedSearch
+    ? navItems.filter((item) =>
+        String(item.label || '').toLowerCase().includes(trimmedSearch)
+      )
+    : [];
 
   const initials = getInitials(profileName);
 
@@ -198,6 +208,53 @@ export default function DashboardShell({
           </div>
 
           <div className="flex shrink-0 items-center gap-gutter-sm">
+            {/* Quick Dashboard Search Bar */}
+            <div className="relative hidden md:block">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-light-outline" />
+              <input
+                id="dashboard-quick-search"
+                name="dashboardSearch"
+                type="search"
+                value={navSearch}
+                onChange={(e) => setNavSearch(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && searchMatches[0]) {
+                    navigate(searchMatches[0].to);
+                    setNavSearch('');
+                  } else if (e.key === 'Escape') {
+                    setNavSearch('');
+                  }
+                }}
+                placeholder="Search pages..."
+                aria-label="Search dashboard pages"
+                className="w-44 rounded-full border border-light-outline-variant/70 bg-light-surface-container-low py-1.5 pl-9 pr-3 font-body text-body-sm text-light-on-surface placeholder:text-light-outline focus:w-56 focus:border-light-primary focus:bg-light-surface-container-lowest focus:outline-none focus:ring-2 focus:ring-light-primary/20 transition-all"
+              />
+              {trimmedSearch && (
+                <div className="absolute right-0 top-full z-40 mt-1.5 w-56 rounded-lg border border-light-outline-variant/80 bg-light-surface-container-lowest p-1.5 shadow-lg">
+                  {searchMatches.length === 0 ? (
+                    <p className="px-2.5 py-2 font-body text-body-sm text-light-on-surface-variant">
+                      No matching page
+                    </p>
+                  ) : (
+                    searchMatches.map((m) => (
+                      <button
+                        key={m.to}
+                        type="button"
+                        onClick={() => {
+                          navigate(m.to);
+                          setNavSearch('');
+                        }}
+                        className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left font-label text-label-md text-light-on-surface hover:bg-fresh-tint/60 hover:text-light-primary"
+                      >
+                        {m.icon && <m.icon className="h-4 w-4 shrink-0" />}
+                        <span className="truncate">{m.label}</span>
+                      </button>
+                    ))
+                  )}
+                </div>
+              )}
+            </div>
+
             {headerActions}
 
             <div className="relative">
@@ -222,6 +279,7 @@ export default function DashboardShell({
                     </span>
                     <button
                       type="button"
+                      aria-label="Close notifications"
                       onClick={() => setNotifOpen(false)}
                       className="rounded-full p-1 text-light-outline hover:bg-light-surface-container-low"
                     >

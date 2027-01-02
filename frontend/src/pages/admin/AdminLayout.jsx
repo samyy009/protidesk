@@ -4,6 +4,7 @@ import {
   BarChart3,
   ClipboardCheck,
   FileCheck2,
+  Globe,
   LayoutDashboard,
   Leaf,
   Map,
@@ -18,6 +19,52 @@ import DashboardShell from '../../components/dashboard/DashboardShell';
 import { signOutAccount } from '../../services/authService';
 import { fetchAdminOverviewData } from '../../services/dashboardService';
 import { subscribeToProtiDeskRealtime } from '../../services/realtimeService';
+import { LANGUAGES } from '../../i18n/translations';
+
+const ADMIN_I18N = {
+  en: {
+    portal: 'Admin Panel',
+    overview: 'Overview',
+    applications: 'Partner Applications',
+    requests: 'Change Requests',
+    partners: 'Manage Partners',
+    stalls: 'Manage Stalls',
+    orders: 'Orders',
+    hygiene: 'Hygiene & Compliance',
+    waste: 'Waste Monitoring',
+    zones: 'Zone Management',
+    analytics: 'Analytics',
+    settings: 'Settings',
+  },
+  hi: {
+    portal: 'एडमिन पैनल',
+    overview: 'सारांश',
+    applications: 'पार्टनर आवेदन',
+    requests: 'बदलाव अनुरोध',
+    partners: 'पार्टनर प्रबंधन',
+    stalls: 'स्टॉल प्रबंधन',
+    orders: 'ऑर्डर',
+    hygiene: 'स्वच्छता जांच',
+    waste: 'बर्बादी निगरानी',
+    zones: 'ज़ोन प्रबंधन',
+    analytics: 'विश्लेषण',
+    settings: 'सेटिंग्स',
+  },
+  kn: {
+    portal: 'ಅಡ್ಮಿನ್ ಪ್ಯಾನೆಲ್',
+    overview: 'ಸಾರಾಂಶ',
+    applications: 'ಪಾರ್ಟ್ನರ್ ಅರ್ಜಿಗಳು',
+    requests: 'ಬದಲಾವಣೆ ವಿನಂತಿ',
+    partners: 'ಪಾರ್ಟ್ನರ್ ನಿರ್ವಹಣೆ',
+    stalls: 'ಸ್ಟಾಲ್ ನಿರ್ವಹಣೆ',
+    orders: 'ಆರ್ಡರ್‌ಗಳು',
+    hygiene: 'ಸ್ವಚ್ಛತಾ ಪರಿಶೀಲನೆ',
+    waste: 'ತ್ಯಾಜ್ಯ ಮೇಲ್ವಿಚಾರಣೆ',
+    zones: 'ವಲಯ ನಿರ್ವಹಣೆ',
+    analytics: 'ವಿಶ್ಲೇಷಣೆ',
+    settings: 'ಸೆಟ್ಟಿಂಗ್‌ಗಳು',
+  },
+};
 
 const ROUTE_META = {
   '/admin': {
@@ -66,36 +113,48 @@ const ROUTE_META = {
   },
 };
 
-export default function AdminLayout({ adminUser, onLogoutComplete }) {
+export default function AdminLayout({ adminUser, lang = 'en', onCycleLang, onLogoutComplete }) {
   const location = useLocation();
   const navigate = useNavigate();
   const [pendingAppsCount, setPendingAppsCount] = useState(0);
   const [pendingChangesCount, setPendingChangesCount] = useState(0);
+  const [overviewData, setOverviewData] = useState(null);
+  const [overviewLoading, setOverviewLoading] = useState(true);
+  const [overviewError, setOverviewError] = useState('');
   const [headerActions, setHeaderActions] = useState(null);
   const [realtimeTick, setRealtimeTick] = useState(0);
 
   useEffect(() => {
     let active = true;
     let timer = null;
-    const refreshBadges = () => {
+    const refreshBadges = (silent = false) => {
       fetchAdminOverviewData()
         .then((res) => {
           if (active) {
+            setOverviewData(res);
+            setOverviewError('');
             setPendingAppsCount(res.metrics.pendingApplications || 0);
             setPendingChangesCount(res.metrics.pendingChangeRequests || 0);
           }
         })
-        .catch(() => {});
+        .catch((err) => {
+          if (active && !silent) {
+            setOverviewError(err.message || 'Failed to load overview metrics.');
+          }
+        })
+        .finally(() => {
+          if (active) setOverviewLoading(false);
+        });
     };
     const scheduleSync = () => {
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => {
         if (!active) return;
-        refreshBadges();
+        refreshBadges(true);
         setRealtimeTick((t) => t + 1);
       }, 250);
     };
-    refreshBadges();
+    refreshBadges(false);
 
     const unsub = subscribeToProtiDeskRealtime({
       channelName: 'admin-layout-badges',
@@ -120,30 +179,73 @@ export default function AdminLayout({ adminUser, onLogoutComplete }) {
   }, [location.pathname]);
 
   const meta = ROUTE_META[location.pathname] || ROUTE_META['/admin'];
+  const at = ADMIN_I18N[lang] || ADMIN_I18N.en;
+  const currentLang = LANGUAGES.find((l) => l.id === lang) || LANGUAGES[0];
+  const localizedTitle =
+    location.pathname === '/admin'
+      ? at.overview
+      : location.pathname === '/admin/applications'
+      ? at.applications
+      : location.pathname === '/admin/requests'
+      ? at.requests
+      : location.pathname === '/admin/partners'
+      ? at.partners
+      : location.pathname === '/admin/stalls'
+      ? at.stalls
+      : location.pathname === '/admin/orders'
+      ? at.orders
+      : location.pathname === '/admin/hygiene'
+      ? at.hygiene
+      : location.pathname === '/admin/waste'
+      ? at.waste
+      : location.pathname === '/admin/zones'
+      ? at.zones
+      : location.pathname === '/admin/analytics'
+      ? at.analytics
+      : location.pathname === '/admin/settings'
+      ? at.settings
+      : meta.title;
 
   const navItems = [
-    { to: '/admin', label: 'Overview', icon: LayoutDashboard, end: true },
+    { to: '/admin', label: at.overview, icon: LayoutDashboard, end: true },
     {
       to: '/admin/applications',
-      label: 'Partner Applications',
+      label: at.applications,
       icon: ClipboardCheck,
       badge: pendingAppsCount,
     },
     {
       to: '/admin/requests',
-      label: 'Change Requests',
+      label: at.requests,
       icon: FileCheck2,
       badge: pendingChangesCount,
     },
-    { to: '/admin/partners', label: 'Manage Partners', icon: Users },
-    { to: '/admin/stalls', label: 'Manage Stalls', icon: Store },
-    { to: '/admin/orders', label: 'Orders', icon: ReceiptText },
-    { to: '/admin/hygiene', label: 'Hygiene & Compliance', icon: ShieldCheck },
-    { to: '/admin/waste', label: 'Waste Monitoring', icon: Recycle },
-    { to: '/admin/zones', label: 'Zone Management', icon: Map },
-    { to: '/admin/analytics', label: 'Analytics', icon: BarChart3 },
-    { to: '/admin/settings', label: 'Settings', icon: Settings },
+    { to: '/admin/partners', label: at.partners, icon: Users },
+    { to: '/admin/stalls', label: at.stalls, icon: Store },
+    { to: '/admin/orders', label: at.orders, icon: ReceiptText },
+    { to: '/admin/hygiene', label: at.hygiene, icon: ShieldCheck },
+    { to: '/admin/waste', label: at.waste, icon: Recycle },
+    { to: '/admin/zones', label: at.zones, icon: Map },
+    { to: '/admin/analytics', label: at.analytics, icon: BarChart3 },
+    { to: '/admin/settings', label: at.settings, icon: Settings },
   ];
+
+  const combinedHeaderActions = (
+    <div className="flex items-center gap-2">
+      {headerActions}
+      {onCycleLang && (
+        <button
+          type="button"
+          onClick={onCycleLang}
+          title="Switch language (English / Hindi / Kannada)"
+          className="inline-flex h-9 items-center gap-1 rounded-full border border-light-outline-variant bg-light-surface-container-low px-3 font-label text-label-sm text-light-on-surface hover:bg-fresh-tint"
+        >
+          <Globe className="h-3.5 w-3.5 text-light-primary" />
+          <span className="hidden sm:inline">{currentLang.label}</span>
+        </button>
+      )}
+    </div>
+  );
 
   const handleLogout = async () => {
     await signOutAccount();
@@ -176,14 +278,14 @@ export default function AdminLayout({ adminUser, onLogoutComplete }) {
 
   return (
     <DashboardShell
-      portalLabel="Admin Panel"
+      portalLabel={at.portal}
       portalAccent="primary"
       brandIcon={Leaf}
       brandTo="/admin"
       navItems={navItems}
-      pageTitle={meta.title}
+      pageTitle={localizedTitle}
       pageSubtitle={meta.subtitle}
-      headerActions={headerActions}
+      headerActions={combinedHeaderActions}
       notifications={notifications}
       profileName={adminUser?.name || 'Platform Admin'}
       profileSubtitle="Platform Admin"
@@ -196,6 +298,10 @@ export default function AdminLayout({ adminUser, onLogoutComplete }) {
           setPendingAppsCount,
           setPendingChangesCount,
           realtimeTick,
+          overviewData,
+          overviewLoading,
+          overviewError,
+          lang,
         }}
       />
     </DashboardShell>

@@ -574,44 +574,59 @@ export default function BuyerApp({
             </div>
           </div>
 
-          {/* Center: Search Bar */}
-          {!focusStallId && (
-            <div className="order-3 w-full md:order-2 md:max-w-md lg:max-w-lg">
-              <div className="relative">
-                <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-light-outline" />
-                <input
-                  id="marketplace-search"
-                  name="search"
-                  type="search"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search sprouts, paneer bowls, stalls..."
-                  aria-label="Search food or stalls"
-                  className="w-full rounded-full border border-light-outline-variant/60 bg-light-surface-container-low py-2.5 pl-11 pr-9 font-body text-body-md text-light-on-surface placeholder:text-light-outline transition-colors duration-state-change focus:border-light-primary focus:bg-light-surface-container-lowest focus:outline-none focus:ring-2 focus:ring-light-primary/20"
-                />
-                {searchQuery && (
-                  <button
-                    type="button"
-                    onClick={() => setSearchQuery('')}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full p-0.5 text-light-outline hover:text-light-on-surface"
-                    aria-label="Clear search"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-                )}
-              </div>
+          {/* Center: Search Bar (always visible on Marketplace AND Stall Menu) */}
+          <div className="order-3 w-full md:order-2 md:max-w-md lg:max-w-lg">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-light-outline" />
+              <input
+                id="marketplace-search"
+                name="search"
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={
+                  focusStallId ? t('searchDishPlaceholder') : t('searchPlaceholder')
+                }
+                aria-label={
+                  focusStallId ? t('searchDishPlaceholder') : t('searchPlaceholder')
+                }
+                className="w-full rounded-full border border-light-outline-variant/60 bg-light-surface-container-low py-2.5 pl-11 pr-9 font-body text-body-md text-light-on-surface placeholder:text-light-outline transition-colors duration-state-change focus:border-light-primary focus:bg-light-surface-container-lowest focus:outline-none focus:ring-2 focus:ring-light-primary/20"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full p-0.5 text-light-outline hover:text-light-on-surface"
+                  aria-label="Clear search"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
             </div>
-          )}
+          </div>
 
-          {/* Right: My Orders Pill + Profile Icon */}
-          <div className="order-2 flex items-center gap-2.5 md:order-3">
+          {/* Right: Language Toggle + My Orders Pill + Profile Icon */}
+          <div className="order-2 flex items-center gap-2 md:order-3">
+            {onCycleLang && (
+              <button
+                type="button"
+                onClick={onCycleLang}
+                title="Switch language (English / Hindi / Kannada)"
+                aria-label="Switch language"
+                className="inline-flex h-9 shrink-0 items-center gap-1 rounded-full border border-light-outline-variant bg-light-surface-container-low px-2.5 font-label text-label-sm text-light-on-surface transition-colors hover:bg-fresh-tint sm:px-3"
+              >
+                <Globe className="h-3.5 w-3.5 text-light-primary" />
+                <span>{LANGUAGES.find((l) => l.id === lang)?.label || 'EN'}</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => setDrawerOpen(true)}
               className="hidden items-center gap-2 rounded-full border border-light-outline-variant bg-light-surface-container-lowest px-4 py-2 font-label text-label-lg text-light-on-surface transition-colors duration-state-change hover:bg-light-surface-container-low md:inline-flex"
             >
               <ReceiptText className="h-4 w-4 text-light-primary" />
-              <span>My Orders</span>
+              <span>{t('myOrders')}</span>
               {activeOrders.length > 0 && (
                 <span className="badge-stitch-numeric">{activeOrders.length}</span>
               )}
@@ -777,14 +792,14 @@ export default function BuyerApp({
                     <div className="flex flex-col justify-between gap-4 p-gutter-lg lg:col-span-7">
                       <div className="space-y-2.5">
                         <div className="flex flex-wrap items-center gap-2">
-                          {focusedStall.verifiedClean ? (
-                            <span className="badge-stitch-success">
-                              <BadgeCheck className="h-4 w-4" />
-                              Hygiene Verified
-                            </span>
-                          ) : (
-                            <span className="badge-stitch-warning">Hygiene check pending</span>
-                          )}
+                            {focusedStall.verifiedClean ? (
+                              <span className="badge-stitch-success">
+                                <BadgeCheck className="h-4 w-4" />
+                                {t('hygieneVerified')}
+                              </span>
+                            ) : (
+                              <span className="badge-stitch-warning">{t('pendingCheck')}</span>
+                            )}
                           <span
                             className={`inline-flex items-center gap-1.5 font-label text-label-sm ${
                               isPaused ? 'text-light-error' : 'text-light-primary'
@@ -795,7 +810,7 @@ export default function BuyerApp({
                                 isPaused ? 'bg-light-error' : 'bg-light-primary'
                               }`}
                             />
-                            {isPaused ? 'Closed / Paused' : 'Open now'}
+                            {isPaused ? t('closed') : t('openNow')}
                           </span>
                         </div>
                         <h1 className="font-headline text-headline-lg-mobile text-light-on-surface md:text-headline-lg">
@@ -879,15 +894,38 @@ export default function BuyerApp({
                   {/* Full Stall Menu */}
                   <div className="space-y-gutter-md">
                     <h2 className="font-headline text-headline-md text-light-on-surface">
-                      Fresh Menu Today
+                      {t('freshMenuToday')}
                     </h2>
                     {isPaused ? (
                       <div className="rounded-xl border border-light-outline-variant/60 bg-light-surface-container-lowest p-gutter-lg font-body text-body-md text-light-on-surface-variant">
                         {t('stallPausedMsg')}
                       </div>
-                    ) : (
+                    ) : (() => {
+                      const filteredDishes = (focusedStall.items || []).filter((item) => {
+                        if (!normalizedQuery) return true;
+                        return `${item.name} ${item.description || ''} ${item.tag || ''}`
+                          .toLowerCase()
+                          .includes(normalizedQuery);
+                      });
+                      if (filteredDishes.length === 0) {
+                        return (
+                          <div className="rounded-xl border border-light-outline-variant/60 bg-light-surface-container-lowest p-gutter-lg text-center">
+                            <p className="font-body text-body-md text-light-on-surface-variant">
+                              {t('noDishesMatch')}
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => setSearchQuery('')}
+                              className="btn-stitch-tertiary mt-3 px-4 py-1.5 text-label-md"
+                            >
+                              {t('clearFilters')}
+                            </button>
+                          </div>
+                        );
+                      }
+                      return (
                       <div className="grid grid-cols-1 gap-gutter-lg sm:grid-cols-2 lg:grid-cols-3">
-                        {(focusedStall.items || []).map((item) => {
+                        {filteredDishes.map((item) => {
                           const finalPrice = focusedStall.clearOutActive
                             ? Math.round(item.price * 0.75)
                             : item.price;
@@ -927,7 +965,7 @@ export default function BuyerApp({
                                   }`}
                                 >
                                   {item.stock > 0
-                                    ? `${item.stock} trays left${
+                                    ? `${item.stock} ${t('left')}${
                                         item.stock <= 5 ? ' · Hurry' : ''
                                       }`
                                     : t('soldOut')}
@@ -950,7 +988,7 @@ export default function BuyerApp({
                                     className="btn-stitch-secondary px-3.5 py-1.5 text-label-md"
                                   >
                                     <Plus className="h-4 w-4" />
-                                    {item.stock > 0 ? 'Add' : 'Sold Out'}
+                                    {item.stock > 0 ? t('addItem') : t('soldOut')}
                                   </button>
                                 </div>
                               </div>
@@ -958,7 +996,8 @@ export default function BuyerApp({
                           );
                         })}
                       </div>
-                    )}
+                      );
+                    })()}
                   </div>
                 </>
               );
@@ -978,14 +1017,14 @@ export default function BuyerApp({
                   </span>
                 </span>
                 <h1 className="font-headline text-display-lg-mobile text-light-on-surface md:text-display-lg">
-                  Healthy food, just around your corner.
+                  {t('heroTitle')}
                 </h1>
                 <p className="max-w-lg font-body text-body-lg text-light-on-surface-variant">
-                  Discover fresh, affordable meals from trusted local vendors.
+                  {t('heroSubtitle')}
                 </p>
                 <div className="pt-1">
                   <a href="#nearby-stalls" className="btn-stitch-primary">
-                    <span>Explore Nearby Food</span>
+                    <span>{t('exploreNearby')}</span>
                     <ArrowDown className="h-4 w-4" />
                   </a>
                 </div>
@@ -1006,10 +1045,10 @@ export default function BuyerApp({
                   id="categories-heading"
                   className="font-headline text-headline-md text-light-on-surface"
                 >
-                  Browse by category
+                  {t('browseByCategory')}
                 </h2>
                 <span className="font-body text-body-sm text-light-on-surface-variant">
-                  Freshly prepared daily
+                  {t('freshlyPreparedDaily')}
                 </span>
               </div>
 
@@ -1038,7 +1077,7 @@ export default function BuyerApp({
                         <Icon className="h-5 w-5" />
                       </span>
                       <span className="font-label text-label-md text-light-on-surface">
-                        {cat.label}
+                        {t(`cat_${cat.id}`)}
                       </span>
                     </button>
                   );
@@ -1075,7 +1114,7 @@ export default function BuyerApp({
                     }}
                     className="font-label text-label-sm text-light-primary hover:underline"
                   >
-                    Clear filters
+                    {t('clearFilters')}
                   </button>
                 </div>
               )}
@@ -1086,11 +1125,11 @@ export default function BuyerApp({
               <div className="flex flex-wrap items-end justify-between gap-3">
                 <div>
                   <h2 className="font-headline text-headline-md text-light-on-surface">
-                    Nearby Food Stalls
+                    {t('nearbyStallsTitle')}
                   </h2>
                   <p className="mt-0.5 font-body text-body-md text-light-on-surface-variant">
-                    Independent vendors around {activeAreaLabel} ready for pickup or
-                    quick delivery
+                    {t('nearbyStallsSubPrefix')} {activeAreaLabel}{' '}
+                    {t('nearbyStallsSubSuffix')}
                   </p>
                 </div>
                 <button
@@ -1099,7 +1138,7 @@ export default function BuyerApp({
                   className="btn-stitch-tertiary px-4 py-2 text-label-md"
                 >
                   <MapPin className="h-4 w-4" />
-                  <span>{showMap ? 'Hide Map' : 'Show Map'}</span>
+                  <span>{showMap ? t('hideMap') : t('showMap')}</span>
                 </button>
               </div>
 
@@ -1132,7 +1171,7 @@ export default function BuyerApp({
                     }}
                     className="btn-stitch-primary mt-4"
                   >
-                    Show All Stalls
+                    {t('showAllStalls')}
                   </button>
                 </div>
               ) : (
@@ -1176,7 +1215,7 @@ export default function BuyerApp({
                             {stall.verifiedClean ? (
                               <span className="badge-stitch-success px-2 py-0.5">
                                 <BadgeCheck className="h-3.5 w-3.5" />
-                                Hygiene Verified
+                                {t('hygieneVerified')}
                               </span>
                             ) : stall.closingSoonLabel ? (
                               <span className="font-label text-label-sm text-light-secondary">
@@ -1184,7 +1223,7 @@ export default function BuyerApp({
                               </span>
                             ) : (
                               <span className="badge-stitch-warning px-2 py-0.5">
-                                Pending check
+                                {t('pendingCheck')}
                               </span>
                             )}
 
@@ -1194,12 +1233,12 @@ export default function BuyerApp({
                               }`}
                             >
                               {stall.emergencyClosed
-                                ? 'Closed'
+                                ? t('closed')
                                 : stall.rainMode === 'PAUSED_RAIN'
-                                ? 'Rain Pause'
+                                ? t('rainPause')
                                 : stall.isOpen
-                                ? 'Open now'
-                                : 'Closed'}
+                                ? t('openNow')
+                                : t('closed')}
                             </span>
                           </div>
 
@@ -1221,7 +1260,7 @@ export default function BuyerApp({
                               to={`/stall/${stall.id}`}
                               className="btn-stitch-tertiary px-3.5 py-1.5 text-label-md"
                             >
-                              View Menu
+                              {t('viewMenu')}
                             </Link>
                           </div>
                         </div>
@@ -1236,10 +1275,10 @@ export default function BuyerApp({
             <section className="space-y-gutter-md">
               <div>
                 <h2 className="font-headline text-headline-md text-light-on-surface">
-                  Featured Food Items
+                  {t('featuredItemsTitle')}
                 </h2>
                 <p className="mt-0.5 font-body text-body-md text-light-on-surface-variant">
-                  Popular, pocket-friendly picks loved by neighbours today
+                  {t('featuredItemsSub')}
                 </p>
               </div>
 
@@ -1288,9 +1327,9 @@ export default function BuyerApp({
                             }`}
                           >
                             {isPaused
-                              ? 'Stall paused'
+                              ? t('stallPausedLabel')
                               : item.stock > 0
-                              ? `${item.stock} left · ${stall.name}`
+                              ? `${item.stock} ${t('left')} · ${stall.name}`
                               : t('soldOut')}
                           </p>
                           <div className="mt-auto flex items-center justify-between border-t border-light-surface-container pt-3">
@@ -1311,7 +1350,7 @@ export default function BuyerApp({
                               className="btn-stitch-secondary px-3.5 py-1.5 text-label-md"
                             >
                               <Plus className="h-4 w-4" />
-                              <span>{item.stock > 0 && !isPaused ? 'Add' : 'Unavailable'}</span>
+                              <span>{item.stock > 0 && !isPaused ? t('addItem') : t('unavailable')}</span>
                             </button>
                           </div>
                         </div>
@@ -1333,10 +1372,10 @@ export default function BuyerApp({
                 </span>
                 <div>
                   <h2 className="font-headline text-headline-md text-light-on-surface">
-                    My Usual Routine
+                    {t('myUsualRoutine')}
                   </h2>
                   <p className="font-body text-body-sm text-light-on-surface-variant">
-                    Stick to your healthy habit — reorder your regular meals in one tap.
+                    {t('myUsualSub')}
                   </p>
                 </div>
               </div>
@@ -1372,7 +1411,7 @@ export default function BuyerApp({
                           >
                             {card.timeLabel}
                           </p>
-                          <h3 className="font-headline text-title-lg leading-tight text-light-on-surface sm:truncate">
+                          <h3 className="line-clamp-2 font-headline text-title-lg leading-tight text-light-on-surface">
                             {card.item.name}
                           </h3>
                           <p className="flex items-center gap-1 font-body text-body-sm text-light-on-surface-variant tabular-nums">
@@ -1388,7 +1427,7 @@ export default function BuyerApp({
                         onClick={() => handleQuickReorder(card)}
                         className="btn-stitch-primary w-full shrink-0 px-4 py-2 text-label-md sm:w-auto"
                       >
-                        Reorder
+                        {t('reorder')}
                       </button>
                     </article>
                   );
@@ -1506,7 +1545,7 @@ export default function BuyerApp({
                   <div>
                     <p className="flex items-center gap-1 font-label text-label-sm uppercase tracking-wide text-light-primary">
                       <Flame className="h-3.5 w-3.5" />
-                      Routine Streak
+                      {t('routineStreak')}
                     </p>
                     <p className="mt-1 font-headline text-title-lg text-light-on-surface tabular-nums">
                       {streakDays}-Day Streak
@@ -1529,7 +1568,7 @@ export default function BuyerApp({
                   <div className="flex items-center justify-between gap-2">
                     <p className="flex items-center gap-1.5 font-label text-label-sm uppercase tracking-wide text-light-primary">
                       <Dumbbell className="h-3.5 w-3.5" />
-                      Daily Protein Goal
+                      {t('dailyProteinGoal')}
                     </p>
                     <div className="flex gap-1">
                       {[60, 100, 140].map((g) => (

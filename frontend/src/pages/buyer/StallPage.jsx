@@ -2,6 +2,7 @@ import React from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Loader2, QrCode } from 'lucide-react';
 import { resolveStallById } from '../../data/foodCatalog';
+import { useT } from '../../i18n/translations';
 import BuyerApp from './BuyerApp';
 
 export { resolveStallById };
@@ -9,6 +10,7 @@ export { resolveStallById };
 export default function StallPage(props) {
   const { id } = useParams();
   const navigate = useNavigate();
+  const t = useT(props.lang || 'en');
   const stall = resolveStallById(props.stalls, id);
 
   if (!stall && props.stallsLoading) {
@@ -59,7 +61,7 @@ export default function StallPage(props) {
             }}
             className="inline-flex items-center gap-1.5 font-label text-label-md text-light-primary hover:underline"
           >
-            <ArrowLeft className="h-4 w-4" /> Back to Stalls
+            <ArrowLeft className="h-4 w-4" /> {t('backToStalls')}
           </button>
           <span className="inline-flex items-center gap-1 font-label text-label-sm text-light-primary">
             <QrCode className="h-3.5 w-3.5" /> Stall Menu &amp; Pickup

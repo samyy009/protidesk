@@ -15,9 +15,11 @@ import {
   updatePartnerStall,
 } from '../../services/dashboardService';
 import { getItemImage } from '../../data/foodCatalog';
+import { useT } from '../../i18n/translations';
 
 export default function PartnerOverviewPage() {
-  const { stall, setStall, bundle, setHeaderActions } = useOutletContext();
+  const { stall, setStall, bundle, setHeaderActions, lang = 'en' } = useOutletContext();
+  const t = useT(lang);
   const [toggling, setToggling] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
@@ -58,12 +60,12 @@ export default function PartnerOverviewPage() {
           }`}
         />
         <span className="hidden sm:inline">
-          {stall.is_open && !stall.emergency_closed ? 'Stall Open' : 'Stall Paused'}
+          {stall.is_open && !stall.emergency_closed ? t('stallOpenLabel') : t('stallPausedChip')}
         </span>
       </button>
     );
     return () => setHeaderActions?.(null);
-  }, [stall.is_open, stall.emergency_closed, toggling, setHeaderActions]);
+  }, [stall.is_open, stall.emergency_closed, toggling, setHeaderActions, lang]);
 
   const todayKey = getIstDateKey();
 
@@ -111,7 +113,7 @@ export default function PartnerOverviewPage() {
       <section aria-label="Today's summary" className="grid grid-cols-1 gap-gutter-md sm:grid-cols-2 lg:grid-cols-4">
         <article className="flex flex-col gap-gutter-sm rounded-lg border border-light-outline-variant/60 bg-light-surface-container-lowest p-gutter-md shadow-sm">
           <div className="flex items-center justify-between gap-gutter-sm">
-            <span className="font-label text-label-md text-light-on-surface-variant">Today&apos;s Orders</span>
+            <span className="font-label text-label-md text-light-on-surface-variant">{t('todayOrders')}</span>
             <span className="flex h-9 w-9 items-center justify-center rounded-full bg-fresh-tint text-light-primary">
               <ShoppingBag className="h-[18px] w-[18px]" />
             </span>
@@ -121,14 +123,14 @@ export default function PartnerOverviewPage() {
               {todayOrders.length}
             </span>
             <span className="rounded-full bg-fresh-tint px-2 py-0.5 font-label text-label-sm text-light-primary tabular-nums">
-              {activeQueue.length} active
+              {activeQueue.length} {t('activeCountSuffix')}
             </span>
           </div>
         </article>
 
         <article className="flex flex-col gap-gutter-sm rounded-lg border border-light-outline-variant/60 bg-light-surface-container-lowest p-gutter-md shadow-sm">
           <div className="flex items-center justify-between gap-gutter-sm">
-            <span className="font-label text-label-md text-light-on-surface-variant">Today&apos;s Revenue</span>
+            <span className="font-label text-label-md text-light-on-surface-variant">{t('todayRevenue')}</span>
             <span className="flex h-9 w-9 items-center justify-center rounded-full bg-fresh-tint text-light-primary">
               <IndianRupee className="h-[18px] w-[18px]" />
             </span>
@@ -138,14 +140,14 @@ export default function PartnerOverviewPage() {
               {formatINR(todayRevenue)}
             </span>
             <span className="rounded-full bg-fresh-tint px-2 py-0.5 font-label text-label-sm text-light-primary">
-              Live
+              {t('liveBadge')}
             </span>
           </div>
         </article>
 
         <article className="flex flex-col gap-gutter-sm rounded-lg border border-light-outline-variant/60 bg-light-surface-container-lowest p-gutter-md shadow-sm">
           <div className="flex items-center justify-between gap-gutter-sm">
-            <span className="font-label text-label-md text-light-on-surface-variant">Active Menu Items</span>
+            <span className="font-label text-label-md text-light-on-surface-variant">{t('activeItems')}</span>
             <span className="flex h-9 w-9 items-center justify-center rounded-full bg-warm-tint text-light-secondary">
               <UtensilsCrossed className="h-[18px] w-[18px]" />
             </span>
@@ -155,14 +157,14 @@ export default function PartnerOverviewPage() {
               {activeMenuItems.length}
             </span>
             <span className="rounded-full bg-warm-tint px-2 py-0.5 font-label text-label-sm text-light-secondary tabular-nums">
-              {lowStockCount} low stock
+              {lowStockCount} {t('lowStockSuffix')}
             </span>
           </div>
         </article>
 
         <article className="flex flex-col gap-gutter-sm rounded-lg border border-light-outline-variant/60 bg-light-surface-container-lowest p-gutter-md shadow-sm">
           <div className="flex items-center justify-between gap-gutter-sm">
-            <span className="font-label text-label-md text-light-on-surface-variant">Clear-Out Offers</span>
+            <span className="font-label text-label-md text-light-on-surface-variant">{t('clearOutOffers')}</span>
             <span className="flex h-9 w-9 items-center justify-center rounded-full bg-fresh-tint text-light-primary">
               <Tag className="h-[18px] w-[18px]" />
             </span>
@@ -172,7 +174,7 @@ export default function PartnerOverviewPage() {
               {activeClearOutCount}
             </span>
             <span className="rounded-full bg-fresh-tint px-2 py-0.5 font-label text-label-sm text-light-primary">
-              0% fee
+              {t('zeroFeeBadge')}
             </span>
           </div>
         </article>
@@ -184,14 +186,14 @@ export default function PartnerOverviewPage() {
           <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
             <div>
               <h2 className="font-headline text-title-lg text-light-on-surface">
-                Daily Sales Overview
+                {t('dailySalesOverview')}
               </h2>
               <p className="font-body text-body-sm text-light-on-surface-variant">
-                Last 7 days revenue (₹)
+                {t('last7DaysRevenue')}
               </p>
             </div>
             <span className="rounded-full bg-fresh-tint px-3 py-1 font-label text-label-md text-light-primary tabular-nums">
-              {formatINR(weekTotal)} this week
+              {formatINR(weekTotal)} {t('thisWeek')}
             </span>
           </div>
 
@@ -236,23 +238,23 @@ export default function PartnerOverviewPage() {
           <div className="flex items-center justify-between gap-gutter-sm">
             <div>
               <h2 className="font-headline text-title-lg text-light-on-surface">
-                Active Orders Queue
+                {t('activeOrdersQueue')}
               </h2>
               <p className="font-body text-body-sm text-light-on-surface-variant tabular-nums">
-                {activeQueue.length} orders awaiting action
+                {activeQueue.length} {t('ordersAwaitingAction')}
               </p>
             </div>
             <Link
               to="/partner/orders"
               className="font-label text-label-md text-light-primary hover:underline"
             >
-              Manage all
+              {t('manageAll')}
             </Link>
           </div>
 
           {activeQueue.length === 0 ? (
             <p className="rounded-md bg-light-surface-container-low p-6 text-center font-body text-body-md text-light-on-surface-variant">
-              No active orders right now.
+              {t('noActiveOrders')}
             </p>
           ) : (
             <div className="flex flex-col gap-gutter-sm">
@@ -304,7 +306,7 @@ export default function PartnerOverviewPage() {
             </span>
             <div>
               <h2 className="font-headline text-title-md text-light-on-surface">
-                Low Stock &amp; Clear-Out Reminder
+                {t('lowStockTitle')}
               </h2>
               <p className="mt-1 font-body text-body-md text-light-on-surface-variant">
                 {lowStockCount > 0
@@ -318,13 +320,13 @@ export default function PartnerOverviewPage() {
               to="/partner/inventory"
               className="rounded-full border border-light-outline-variant bg-light-surface-container-lowest px-4 py-2 font-label text-label-lg text-light-on-surface hover:bg-light-surface-container-low"
             >
-              Update Stock
+              {t('updateStock')}
             </Link>
             <Link
               to="/partner/clear-out"
               className="rounded-full bg-light-secondary px-4 py-2 font-label text-label-lg text-light-on-secondary hover:opacity-90"
             >
-              Launch Clear-Out
+              {t('launchClearOut')}
             </Link>
           </div>
         </section>
@@ -332,19 +334,19 @@ export default function PartnerOverviewPage() {
         <section className="flex flex-col gap-gutter-md rounded-lg border border-light-outline-variant/60 bg-light-surface-container-lowest p-gutter-md shadow-sm sm:p-gutter-lg lg:col-span-7">
           <div className="flex items-center justify-between gap-gutter-sm">
             <h2 className="font-headline text-title-lg text-light-on-surface">
-              Top Selling Dishes
+              {t('topSellingDishes')}
             </h2>
             <Link
               to="/partner/analytics"
               className="font-label text-label-md text-light-primary hover:underline"
             >
-              Full analytics
+              {t('fullAnalytics')}
             </Link>
           </div>
 
           {topDishes.length === 0 ? (
             <p className="rounded-md bg-light-surface-container-low p-6 text-center font-body text-body-md text-light-on-surface-variant">
-              Add menu items to track your top sellers.
+              {t('addMenuTrack')}
             </p>
           ) : (
             <div className="grid grid-cols-1 gap-gutter-sm sm:grid-cols-2">
@@ -363,7 +365,7 @@ export default function PartnerOverviewPage() {
                       {dish.name}
                     </p>
                     <p className="font-body text-body-sm text-light-primary tabular-nums">
-                      {dish.sold_qty || 0} sold · {formatINR((dish.sold_qty || 0) * (dish.price_inr || 0))}
+                      {dish.sold_qty || 0} {t('soldWord')} · {formatINR((dish.sold_qty || 0) * (dish.price_inr || 0))}
                     </p>
                   </div>
                 </div>

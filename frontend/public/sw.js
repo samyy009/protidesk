@@ -1,5 +1,5 @@
 // ProtiDesk Lightweight Offline-First Service Worker (₹0 Stack)
-const CACHE_NAME = 'protidesk-shell-v7';
+const CACHE_NAME = 'protidesk-shell-v8';
 const APP_SHELL = [
   '/',
   '/index.html',

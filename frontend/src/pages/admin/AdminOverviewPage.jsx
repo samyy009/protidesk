@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { Link, useOutletContext } from 'react-router-dom';
 import {
   ChevronRight,
@@ -19,10 +19,10 @@ import {
   EmptyStateCard,
 } from '../../components/dashboard/DataStateNotice';
 import {
-  fetchAdminOverviewData,
   formatINR,
   normalizeOrderStatus,
 } from '../../services/dashboardService';
+import { useT } from '../../i18n/translations';
 
 function getOrderBadgeClass(label) {
   if (label === 'Completed' || label === 'Ready for Pickup' || label === 'Accepted') {
@@ -35,32 +35,20 @@ function getOrderBadgeClass(label) {
 }
 
 export default function AdminOverviewPage() {
-  const { realtimeTick = 0 } = useOutletContext() || {};
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [errorMsg, setErrorMsg] = useState('');
-
-  useEffect(() => {
-    let active = true;
-    fetchAdminOverviewData()
-      .then((res) => {
-        if (active) setData(res);
-      })
-      .catch((err) => {
-        if (active && realtimeTick === 0) setErrorMsg(err.message || 'Failed to load overview metrics.');
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [realtimeTick]);
+  const { overviewData, overviewLoading, overviewError, lang = 'en' } = useOutletContext() || {};
+  const t = useT(lang);
+  const data = overviewData;
+  const loading = Boolean(overviewLoading) && !data;
+  const errorMsg = overviewError || '';
 
   if (loading) return <DashboardLoading label="Loading marketplace overview..." />;
 
-  if (errorMsg) {
+  if (errorMsg && !data) {
     return <DataStateNotice type="error" title="Could not load overview" description={errorMsg} />;
+  }
+
+  if (!data) {
+    return <DashboardLoading label="Loading marketplace overview..." />;
   }
 
   const m = data.metrics;
@@ -71,46 +59,46 @@ export default function AdminOverviewPage() {
 
   const kpis = [
     {
-      label: 'Total Registered Buyers',
+      label: t('adminTotalBuyers'),
       value: m.totalBuyers.toLocaleString('en-IN'),
       icon: UserCheck,
       tone: 'fresh',
       pill: 'Live DB',
     },
     {
-      label: 'Active Partners',
+      label: t('adminActivePartners'),
       value: m.activePartners.toLocaleString('en-IN'),
       icon: Users,
       tone: 'fresh',
       pill: 'Verified',
     },
     {
-      label: 'Active Food Stalls',
+      label: t('adminActiveStalls'),
       value: m.activeStalls.toLocaleString('en-IN'),
       icon: Store,
       tone: 'fresh',
       pill: 'Approved',
     },
     {
-      label: 'Total Orders',
+      label: t('adminTotalOrders'),
       value: m.totalOrders.toLocaleString('en-IN'),
       icon: ShoppingBag,
       tone: 'warm',
       pill: 'All time',
     },
     {
-      label: "Today's Revenue",
+      label: t('todayRevenue'),
       value: formatINR(m.todayRevenue),
       icon: IndianRupee,
       tone: 'fresh',
       pill: 'Today',
     },
     {
-      label: 'Pending Applications',
+      label: t('adminPendingApps'),
       value: m.pendingApplications.toLocaleString('en-IN'),
       icon: Clock,
       tone: 'warm',
-      link: { to: '/admin/applications', label: 'Review queue' },
+      link: { to: '/admin/applications', label: t('adminReviewQueue') },
     },
   ];
 
@@ -183,10 +171,10 @@ export default function AdminOverviewPage() {
           <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
             <div>
               <h2 className="font-headline text-title-lg text-light-on-surface">
-                Daily Order Volume
+                {t('adminDailyOrderVol')}
               </h2>
               <p className="font-body text-body-sm text-light-on-surface-variant">
-                Last 7 days across all active zones
+                {t('adminLast7DaysZones')}
               </p>
             </div>
             <span className="rounded-full bg-fresh-tint px-3 py-1 font-label text-label-md text-light-primary tabular-nums">
@@ -224,7 +212,7 @@ export default function AdminOverviewPage() {
 
         {/* Operational Action Queue */}
         <section className="flex flex-col gap-gutter-md rounded-lg border border-light-outline-variant/60 bg-light-surface-container-lowest p-gutter-md shadow-sm sm:p-gutter-lg lg:col-span-4">
-          <h2 className="font-headline text-title-lg text-light-on-surface">Action Queue</h2>
+          <h2 className="font-headline text-title-lg text-light-on-surface">{t('adminActionQueue')}</h2>
           <div className="flex flex-col gap-gutter-sm">
             <Link
               to="/admin/applications"
@@ -304,12 +292,12 @@ export default function AdminOverviewPage() {
       {/* Recent Orders Table */}
       <section className="overflow-hidden rounded-lg border border-light-outline-variant/60 bg-light-surface-container-lowest shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-gutter-md border-b border-light-surface-container p-gutter-md sm:p-gutter-lg">
-          <h2 className="font-headline text-title-lg text-light-on-surface">Recent Orders</h2>
+          <h2 className="font-headline text-title-lg text-light-on-surface">{t('adminRecentOrders')}</h2>
           <Link
             to="/admin/orders"
             className="font-label text-label-lg text-light-primary hover:underline"
           >
-            View all orders
+            {t('adminViewAllOrders')}
           </Link>
         </div>
 
@@ -317,7 +305,7 @@ export default function AdminOverviewPage() {
           <div className="p-gutter-md">
             <EmptyStateCard
               icon={ShoppingBag}
-              title="No orders yet"
+              title={t('adminNoOrdersYet')}
               description="Orders placed by Buyers in Supabase will appear here automatically."
             />
           </div>

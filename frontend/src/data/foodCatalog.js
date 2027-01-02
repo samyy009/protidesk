@@ -52,16 +52,27 @@ export const FOOD_CATEGORIES = [
 export const HERO_IMAGE = '/images/hero_healthy_bowls.jpg';
 
 const STALL_IMAGE_FALLBACKS = [
-  '/images/sprouts_chaat.jpg',
-  '/images/paneer_bowl.jpg',
-  '/images/fruit_bowl.jpg',
+  '/images/stall_raju_cart.jpg',
+  '/images/stall_freshbowl_popup.jpg',
+  '/images/hygiene_stall_photo.jpg',
   '/images/oats_smoothie.jpg',
 ];
 
 export function getStallImage(stall, index = 0) {
   if (stall?.image) return stall.image;
   const name = (stall?.name || '').toLowerCase();
-  if (name.includes('sprout') || name.includes('raju')) return '/images/sprouts_chaat.jpg';
+  if (name.includes('raju') || name.includes('sprout')) return '/images/stall_raju_cart.jpg';
+  if (
+    name.includes('freshbowl') ||
+    name.includes('pop-up') ||
+    name.includes('popup') ||
+    name.includes('morning')
+  ) {
+    return '/images/stall_freshbowl_popup.jpg';
+  }
+  if (name.includes('suresh') || name.includes('corn') || name.includes('corner')) {
+    return '/images/hygiene_stall_photo.jpg';
+  }
   if (name.includes('paneer') || name.includes('greenbowl') || name.includes('bowl')) {
     return '/images/paneer_bowl.jpg';
   }
@@ -80,22 +91,27 @@ export function getItemImage(item) {
     return '/images/oats_smoothie.jpg';
   }
   if (name.includes('toast') || name.includes('peanut')) {
-    return '/images/hero_healthy_bowls.jpg';
+    return '/images/pb_fruit_toast.jpg';
   }
   if (name.includes('wrap') || name.includes('roll') || name.includes('egg')) {
     return '/images/food_egg_wrap.jpg';
   }
-  if (name.includes('makhana') || name.includes('chana') || name.includes('corn')) {
+  if (name.includes('makhana') || name.includes('corn') || name.includes('chana')) {
     return '/images/food_makhana_snack.jpg';
   }
   if (name.includes('paneer') || name.includes('chickpea')) return '/images/paneer_bowl.jpg';
   if (name.includes('sprout') || name.includes('moong') || name.includes('chaat')) {
     return '/images/sprouts_chaat.jpg';
   }
-  if (name.includes('fruit') || name.includes('chia') || name.includes('banana')) {
+  if (
+    name.includes('fruit') ||
+    name.includes('chia') ||
+    name.includes('banana') ||
+    name.includes('rice cake')
+  ) {
     return '/images/fruit_bowl.jpg';
   }
-  return '/images/hero_healthy_bowls.jpg';
+  return '/images/kanda_poha.jpg';
 }
 
 export function getStallDistanceLabel(stall, computedMeters) {

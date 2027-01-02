@@ -121,11 +121,51 @@ export default function LoginPage({ onAuthSuccess }) {
         </div>
       </header>
 
-      {/* Main Content */}
-      <main className="mx-auto grid w-full max-w-6xl flex-1 grid-cols-1 items-stretch gap-gutter-xl px-page-margin py-gutter-lg md:px-gutter-lg md:py-gutter-xl lg:grid-cols-12">
-        {/* Left Login Card (right on desktop) */}
-        <section className="flex flex-col justify-center gap-gutter-lg rounded-xl border border-light-outline-variant/60 bg-light-surface-container-lowest p-gutter-md shadow-sm sm:p-gutter-lg md:p-gutter-xl lg:order-2 lg:col-span-6">
-          {partnerGate ? (
+      {/* Unified Single Card (Image + Form inside one container with tab switch) */}
+      <main className="mx-auto flex w-full max-w-5xl flex-1 items-center px-page-margin py-gutter-lg md:px-gutter-lg md:py-gutter-xl">
+        <div className="grid w-full grid-cols-1 overflow-hidden rounded-2xl border border-light-outline-variant/70 bg-light-surface-container-lowest shadow-md lg:grid-cols-12">
+          {/* Left Visual Panel (flush inside the single card) */}
+          <section className="relative flex flex-col justify-between bg-fresh-tint/40 lg:col-span-5 lg:border-r lg:border-light-outline-variant/50">
+            <div className="h-44 w-full overflow-hidden sm:h-52 lg:h-full lg:min-h-[420px]">
+              <img
+                src="/images/hero_healthy_bowls.jpg"
+                alt="Fresh Indian sprouts chaat, fruit bowl, paneer salad, and green smoothie"
+                className="h-full w-full object-cover"
+              />
+            </div>
+            <div className="space-y-2 border-t border-light-outline-variant/40 bg-light-surface-container-lowest/95 p-gutter-md lg:border-t-0">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="badge-stitch-success">
+                  <BadgeCheck className="h-4 w-4" />
+                  Trusted Local Vendors
+                </span>
+                <span className="font-label text-label-sm text-light-secondary tabular-nums">
+                  Ready in 10 mins
+                </span>
+              </div>
+              <p className="font-body text-body-sm text-light-on-surface-variant">
+                Fresh sprouts, protein bowls &amp; fruit cups around the corner.
+              </p>
+            </div>
+          </section>
+
+          {/* Right Form Panel (same card — unified Sign In | Create Account switch) */}
+          <section className="flex flex-col justify-center gap-gutter-md p-gutter-md sm:p-gutter-lg md:p-gutter-xl lg:col-span-7">
+            <div className="grid grid-cols-2 rounded-full border border-light-outline-variant/60 bg-light-surface-container-low p-1">
+              <Link
+                to="/login"
+                className="rounded-full bg-light-surface-container-lowest py-2 text-center font-label text-label-md text-light-primary shadow-sm"
+              >
+                Sign In
+              </Link>
+              <Link
+                to="/register"
+                className="rounded-full py-2 text-center font-label text-label-md text-light-on-surface-variant hover:text-light-on-surface"
+              >
+                Create Account
+              </Link>
+            </div>
+            {partnerGate ? (
             <div className="space-y-4 py-6 text-center">
               <span
                 className={`mx-auto flex h-14 w-14 items-center justify-center rounded-full ${
@@ -284,35 +324,8 @@ export default function LoginPage({ onAuthSuccess }) {
           </div>
             </>
           )}
-        </section>
-
-        {/* Right Visual Card (left on desktop) */}
-        <section className="flex flex-col overflow-hidden rounded-xl border border-light-outline-variant/60 bg-light-surface-container-lowest shadow-sm lg:order-1 lg:col-span-6">
-          <div className="min-h-[220px] flex-1 overflow-hidden bg-fresh-tint lg:min-h-[380px]">
-            <img
-              src="/images/hero_healthy_bowls.jpg"
-              alt="Overhead view of fresh Indian sprouts chaat, fruit bowl, paneer salad, and green smoothie"
-              className="h-full w-full object-cover"
-            />
-          </div>
-          <div className="space-y-2.5 p-gutter-md sm:p-gutter-lg">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="badge-stitch-success">
-                <BadgeCheck className="h-4 w-4" />
-                Trusted Local Vendors
-              </span>
-              <span className="font-label text-label-md text-light-secondary tabular-nums">
-                Ready in 10 mins
-              </span>
-            </div>
-            <h2 className="font-headline text-title-lg text-light-on-surface">
-              Fresh sprouts, protein bowls &amp; fruit cups around the corner.
-            </h2>
-            <p className="font-body text-body-md text-light-on-surface-variant">
-              Pick up on your morning walk or get quick neighbourhood delivery.
-            </p>
-          </div>
-        </section>
+          </section>
+        </div>
       </main>
     </div>
   );

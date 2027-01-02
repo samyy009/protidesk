@@ -162,6 +162,11 @@ export default function App() {
     }, 4800);
   }, []);
 
+  // Always scroll to top when navigating between pages (fixes View Menu / dish click staying scrolled down)
+  useEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+  }, [location.pathname]);
+
   // Persist to localStorage for offline/demo resilience
   useEffect(() => saveLocalState(STORAGE_KEYS.stalls, stalls), [stalls]);
   useEffect(() => saveLocalState(STORAGE_KEYS.orders, orders), [orders]);
@@ -248,22 +253,33 @@ export default function App() {
   }, [hydrateFromSupabase]);
 
   // Keep user session & live DB orders/passes synced across login/logout without manual reload
+  // Skip INITIAL_SESSION because mount effect above already hydrated once.
   useEffect(() => {
     if (!isSupabaseConfigured || !supabase) return;
     let active = true;
+    const initialAuthUidRef = { current: null };
+    supabase.auth.getSession().then(({ data }) => {
+      initialAuthUidRef.current = data?.session?.user?.id || null;
+    });
 
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((event, session) => {
-      if (!active) return;
+      if (!active || event === 'INITIAL_SESSION') return;
       if (event === 'SIGNED_OUT') {
+        initialAuthUidRef.current = null;
         setUser(DEFAULT_GUEST_USER);
         setOrders([]);
         setPasses([]);
         hydrateFromSupabase({ silent: true });
         return;
       }
-      if ((event === 'SIGNED_IN' || event === 'USER_UPDATED') && session?.user) {
+      if (
+        (event === 'SIGNED_IN' || event === 'USER_UPDATED') &&
+        session?.user &&
+        !(event === 'SIGNED_IN' && initialAuthUidRef.current === session.user.id)
+      ) {
+        initialAuthUidRef.current = session.user.id;
         fetchTrustedAccessProfile(session.user.id)
           .then((profile) => {
             if (!active || !profile) return;
@@ -769,6 +785,8 @@ export default function App() {
               {(verifiedAdmin) => (
                 <AdminLayout
                   adminUser={verifiedAdmin}
+                  lang={lang}
+                  onCycleLang={handleCycleLang}
                   onLogoutComplete={handleGuardLogout}
                 />
               )}

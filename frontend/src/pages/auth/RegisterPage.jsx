@@ -139,43 +139,51 @@ export default function RegisterPage({ onAuthSuccess, onSaveArea }) {
         </div>
       </header>
 
-      {/* Main Content */}
-      <main className="mx-auto grid w-full max-w-6xl flex-1 grid-cols-1 items-stretch gap-gutter-xl px-page-margin py-gutter-lg md:px-gutter-lg md:py-gutter-xl lg:grid-cols-12">
-        {/* Left Brand & Photo Column */}
-        <section className="flex flex-col gap-gutter-lg lg:col-span-5">
-          <div className="space-y-3">
-            <h1 className="font-headline text-headline-lg-mobile text-light-on-surface md:text-headline-lg">
-              Join your neighbourhood healthy food network.
-            </h1>
-            <p className="font-body text-body-lg text-light-on-surface-variant">
-              Fresh sprouts, protein bowls, and wholesome breakfast from trusted
-              local vendors — priced for every day.
-            </p>
-          </div>
-
-          <div className="hidden flex-1 flex-col overflow-hidden rounded-xl border border-light-outline-variant/60 bg-light-surface-container-lowest shadow-sm lg:flex">
-            <div className="min-h-[380px] flex-1 overflow-hidden bg-fresh-tint">
+      {/* Unified Single Card (Image + Form inside one container with tab switch) */}
+      <main className="mx-auto flex w-full max-w-5xl flex-1 items-center px-page-margin py-gutter-lg md:px-gutter-lg md:py-gutter-xl">
+        <div className="grid w-full grid-cols-1 overflow-hidden rounded-2xl border border-light-outline-variant/70 bg-light-surface-container-lowest shadow-md lg:grid-cols-12">
+          {/* Left Brand & Photo Panel (flush inside same card) */}
+          <section className="hidden flex-col justify-between bg-fresh-tint/40 lg:col-span-4 lg:flex lg:border-r lg:border-light-outline-variant/50">
+            <div className="flex-1 overflow-hidden bg-fresh-tint">
               <img
                 src="/images/hero_healthy_bowls.jpg"
                 alt="Fresh sprouts chaat, grilled paneer salad, and seasonal fruit bowls"
                 className="h-full w-full object-cover"
               />
             </div>
-            <div className="flex shrink-0 items-center justify-between gap-3 p-gutter-md">
-              <span className="inline-flex items-center gap-1.5 font-label text-label-md text-light-on-surface">
-                <BadgeCheck className="h-4 w-4 text-light-primary" />
-                Hygiene-checked local stalls
-              </span>
-              <span className="font-label text-label-md text-light-secondary tabular-nums">
-                Starting ₹45
-              </span>
+            <div className="space-y-2 border-t border-light-outline-variant/40 bg-light-surface-container-lowest p-gutter-md">
+              <h1 className="font-headline text-title-lg text-light-on-surface">
+                Join your neighbourhood healthy food network.
+              </h1>
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 font-label text-label-sm text-light-primary">
+                  <BadgeCheck className="h-4 w-4" />
+                  Hygiene-checked stalls
+                </span>
+                <span className="font-label text-label-sm text-light-secondary tabular-nums">
+                  From ₹45
+                </span>
+              </div>
             </div>
-          </div>
-        </section>
+          </section>
 
-        {/* Right Registration Card */}
-        <section className="rounded-xl border border-light-outline-variant/60 bg-light-surface-container-lowest p-gutter-md shadow-sm sm:p-gutter-lg md:p-gutter-xl lg:col-span-7">
-          {submittedPartner ? (
+          {/* Right Registration Panel (same card — unified Sign In | Create Account switch) */}
+          <section className="p-gutter-md sm:p-gutter-lg md:p-gutter-xl lg:col-span-8">
+            <div className="mb-gutter-md grid grid-cols-2 rounded-full border border-light-outline-variant/60 bg-light-surface-container-low p-1">
+              <Link
+                to="/login"
+                className="rounded-full py-2 text-center font-label text-label-md text-light-on-surface-variant hover:text-light-on-surface"
+              >
+                Sign In
+              </Link>
+              <Link
+                to="/register"
+                className="rounded-full bg-light-surface-container-lowest py-2 text-center font-label text-label-md text-light-primary shadow-sm"
+              >
+                Create Account
+              </Link>
+            </div>
+            {submittedPartner ? (
             <div className="flex flex-col items-center justify-center py-8 text-center">
               <span className="flex h-14 w-14 items-center justify-center rounded-full bg-fresh-tint text-light-primary">
                 <CheckCircle2 className="h-7 w-7" />
@@ -570,7 +578,8 @@ export default function RegisterPage({ onAuthSuccess, onSaveArea }) {
           </form>
             </>
           )}
-        </section>
+          </section>
+        </div>
       </main>
 
       {legalModal && (
